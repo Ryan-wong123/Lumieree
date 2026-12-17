@@ -4,7 +4,7 @@
 > configuration, dependencies, or deployment must update this file in the same change set (see `AGENTS.md`).
 > `tests/test_docs.py` fails if a route, table, or environment variable is missing from the sections below.
 
-Last reviewed: 2026-11-08 · Product requirements: [`PRD.md`](PRD.md)
+Last reviewed: 2026-12-17 · Product requirements: [`PRD.md`](PRD.md)
 
 ## 1. System context
 
@@ -57,8 +57,7 @@ lumieree/
   mfa.py                     TOTP (RFC 6238) and single-use recovery codes, standard library only
   i18n.py, translations.py   en/zh language switch, t() helper, UI strings, service catalog
   utils.py                   Parsing/validation helpers, CSV formula guard, safe-redirect check
-  cli.py                     flask create-super-admin | ensure-super-admin | import-firestore
-  legacy_import.py           One-off Firestore -> PostgreSQL import (firebase_admin only needed at run time)
+  cli.py                     flask create-super-admin | ensure-super-admin
   blueprints/
     health.py                /healthz, /readyz
     inventory.py             Medicines CRUD, stock adjustment, CSV import
@@ -154,7 +153,7 @@ All routes except those marked *public* require a logged-in, active account. `PO
 | `/static/<path:filename>` | GET | public | Static files |
 
 CLI commands (`flask …`): `create-super-admin`, `ensure-super-admin` (idempotent bootstrap from
-`BOOTSTRAP_ADMIN_*`), `reset-mfa` (break-glass: turn off one account's two-factor, audited), `import-firestore`, and the
+`BOOTSTRAP_ADMIN_*`), `reset-mfa` (break-glass: turn off one account's two-factor, audited), and the
 Flask-Migrate group `db`.
 
 ## 6. Data model
@@ -190,7 +189,6 @@ Rules:
   status/role vocabularies.
 * Prescription lines and services are **snapshots** (JSONB) so historical visits and receipts do not change when the
   catalogue changes. Receipt *prices*, however, are recomputed from current medicine prices at print time.
-* The legacy Firestore `prescriptions` collection (no UI) has no table.
 
 ## 7. Security architecture
 
@@ -318,7 +316,7 @@ endpoint or tracing yet (PRD §10).
 * `pytest` runs against SQLite by default and PostgreSQL when `TEST_DATABASE_URL` is set (CI). The suite covers
   authentication, authorization, tenant isolation (IDOR, mass assignment), dispensing/stock invariants, receipts,
   CSV import/export safety, XSS escaping, rate limiting, two-factor login (replay, lock-out, recovery codes, reset),
-  the audit log, CSP nonce / SRI, patient export and erasure, the Firestore import mapping, and docs/code consistency.
+  the audit log, CSP nonce / SRI, patient export and erasure, and docs/code consistency.
 * CI (`.github/workflows/ci.yml`): `ruff check` + `ruff format --check`, `pytest` on PostgreSQL **and a Redis service**
   (`tests/test_ratelimit_redis.py` proves the Redis-backed login rate limit with the real client), a migration
   round-trip (`upgrade` → `check` → `downgrade base` → `upgrade`), the docs-sync gate on pull requests, a Trivy
@@ -339,15 +337,6 @@ endpoint or tracing yet (PRD §10).
   service is probed every half second (it must answer with the old version, with zero failed probes).
 * `.github/workflows/zap-baseline.yml` (manual) runs a passive OWASP ZAP baseline scan against the production URL; it
   covers the unauthenticated pages only (it does not log in), so authenticated pages rely on the tests above.
-
-## 12. Migration from Firebase
-
-The previous version used Firebase Authentication and Firestore. `flask import-firestore --credentials <key.json>`
-(`lumieree/legacy_import.py`) copies users, patients, visits, medicines, queue items and appointments in one
-transaction (`--dry-run` rolls back). Firebase password hashes are not exported, so each user receives a random
-temporary password (written to a mode-600 CSV) and must set a new one at first login. Legacy `prescriptions` are not
-migrated. The Firebase service-account key that used to live in the repository must be revoked (it remains in git
-history).
 
 ## 13. Decision log
 
@@ -386,6 +375,7 @@ history).
 
 | Date | Change |
 | --- | --- |
+| 2026-12-17 | Removed the one-off Firestore import (`import-firestore`, `legacy_import.py`, `requirements-migrate.txt`, its tests) and every Firebase reference |
 | 2026-11-09 | `failed-login-alert` waits for PostgreSQL (`pg_isready` loop) before querying: on k3s the NetworkPolicy allow rules arrive a few seconds after pod start, so the first connection was refused (same cause as the earlier backup-job fix); found by triggering the job against the live cluster |
 | 2026-11-09 | Round-two hardening: `REQUIRE_MFA_FOR_ADMINS` (administrators confined to two-factor set-up, cannot turn it off) and `flask reset-mfa`; `failed-login-alert` CronJob (+ `alert` NetworkPolicy, SNS publish via the instance role); erasing a patient also removes matching appointment entries; PostgreSQL pod read-only root filesystem (tested on a throwaway pod; Trivy exception removed); `deploy/rollback-drill.sh` run and passed; hostname moved to `deploy/site.env` |
 | 2026-11-08 | CI deploy job: `aws-actions/configure-aws-credentials` updated 5.1.1 → 6.3.0 (still pinned to a commit SHA; same OIDC role, region and inputs) |

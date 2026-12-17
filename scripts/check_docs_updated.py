@@ -42,7 +42,6 @@ PRD_TRIGGERS = (
     "lumieree/translations.py",
     "lumieree/auth.py",
     "lumieree/cli.py",
-    "lumieree/legacy_import.py",
 )
 
 

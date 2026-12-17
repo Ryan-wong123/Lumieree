@@ -4,7 +4,7 @@
 > user-visible behaviour, roles, permissions, or data handling must update this file in the same change set
 > (see `AGENTS.md`). Technical design lives in [`architecture.md`](architecture.md).
 
-Status: Implemented = in the code today · Planned = not built yet · Last reviewed: 2026-11-08
+Status: Implemented = in the code today · Planned = not built yet · Last reviewed: 2026-12-17
 
 ## 1. Overview
 
@@ -151,11 +151,6 @@ only to the account that created them. Deleting an account deletes all of its da
 
 English and Simplified Chinese UI, switchable at any time, remembered for the session. Missing strings fall back to the key.
 
-### 4.9 Data migration (Implemented)
-
-A one-off command imports the legacy Firebase data (users, patients, visits, medicines, queue, appointments).
-Imported users receive random temporary passwords and must change them at first login (PRD AUTH-5).
-
 ## 5. Non-functional requirements
 
 | Area | Requirement | Status |
@@ -205,8 +200,8 @@ Imported users receive random temporary passwords and must change them at first 
 
 | Decision | Outcome |
 | --- | --- |
-| Database | Firebase/Firestore replaced by PostgreSQL |
-| Authentication | Firebase Auth replaced by local accounts with hashed passwords |
+| Database | PostgreSQL |
+| Authentication | Local accounts with hashed passwords |
 | Hosting | Docker image on Kubernetes (manifests provided) |
 | Roles | Dashboard/exports restricted to `admin`; user management restricted to `super_admin` |
 | Dead features | The unreachable prescription-creation page and prescription receipt route were removed |
@@ -242,6 +237,7 @@ Imported users receive random temporary passwords and must change them at first 
 
 | Date | Change |
 | --- | --- |
+| 2026-12-17 | Removed all Firebase/Firestore code and references (legacy import command, §4.9 data migration) |
 | 2026-11-09 | Round-two hardening: AUTH-13/14 (mandatory two-factor for administrators, break-glass reset), AUD-4 (failed-login e-mail alert), PAT-7 (erasure also removes appointment entries); PostgreSQL pod hardened; rollback drill passed; roadmap items done removed, custom-domain item added |
 | 2026-11-09 | §5 Supply chain: CI tooling (GitHub Actions) updated to current major versions, still pinned |
 | 2026-11-09 | §5 Supply chain: runtime libraries updated (Flask-Limiter 4, SQLAlchemy 2.1); the Redis client is kept on a version the rate limiter supports and CI now tests rate limiting against a real Redis |

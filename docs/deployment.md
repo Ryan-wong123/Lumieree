@@ -58,13 +58,6 @@ Things to decide / gather first:
 | First super-admin username + a long password | not `admin`/`password` |
 | Image tag to deploy | a git SHA pushed by CI (see §6) |
 
-**Before the first public deployment**
-
-1. **Revoke the old Firebase service-account key** (`lumiere-583de-firebase-adminsdk-…`). It was committed to the
-   repository and is still in git history; assume it is compromised. Remove history with `git filter-repo` if the repo
-   is or will be public.
-2. Decide whether the legacy Firebase data must be imported (§12).
-
 > **Instructions for an AI agent following this guide:** ask the human before creating billable AWS resources, never
 > print or commit secrets (tokens, passwords, `SECRET_KEY`, PAT), keep the generated `*.pem` key out of the repo,
 > record every resource id you create (you need them for teardown), and stop and report if a step fails rather than
@@ -323,24 +316,6 @@ aws s3 ls s3://$BUCKET/postgres/
 kubectl -n lumieree delete job backup-test
 ```
 
-## 12. Optional: import the legacy Firebase data (once)
-
-```bash
-pip install -r requirements-migrate.txt
-kubectl -n lumieree port-forward svc/postgres 15432:5432 &            # temporary local access to the DB
-export DATABASE_URL="postgresql+psycopg://lumieree:<PG_PASS>@127.0.0.1:15432/lumieree"   # APP_ENV=development locally
-export SECRET_KEY=local-only-not-used-in-production-0123456789
-flask --app wsgi import-firestore --credentials /secure/path/firebase-key.json --dry-run
-flask --app wsgi import-firestore --credentials /secure/path/firebase-key.json
-```
-
-(`svc/postgres` is headless; if `port-forward` complains, use `kubectl -n lumieree port-forward pod/postgres-0 15432:5432`.)
-The command writes `migrated-credentials.csv` (mode 600) with a random temporary password per user. Hand them out
-securely, delete the file, and stop the port-forward. Users must choose a new password at first login. Firestore
-`prescriptions` (legacy, no UI) are not migrated.
-
----
-
 ## 13. Day-2 operations
 
 **Release a new version** – merge a pull request to `main`. That is all: CI tests and scans it, builds `:<sha>`, and
@@ -413,7 +388,6 @@ Delete the DuckDNS domain on duckdns.org if you no longer need it.
 
 ## 15. Hardening checklist
 
-- [ ] Old Firebase key revoked; repository history cleaned if public
 - [x] Port 22 closed and admin access through Session Manager (§16.2); port 6443 closed
 - [x] Kubernetes Secrets encrypted at rest (§16.1), daily EBS snapshots (§16.3), CloudTrail (§16.4), uptime alarm (§16.5)
 - [ ] Two-factor turned on for every `admin` / `super_admin` account (Settings → Two-factor authentication)

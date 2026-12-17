@@ -12,7 +12,6 @@ htmlcov/
 .env
 .env.*
 !.env.example
-*-firebase-adminsdk-*.json
 serviceAccount*.json
 *.pem
 *.key

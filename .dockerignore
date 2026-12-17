@@ -14,5 +14,4 @@ k8s
 docs
 *.md
 data
-*firebase-adminsdk*.json
 docker-compose*.yml
