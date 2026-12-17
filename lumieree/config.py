@@ -40,12 +40,12 @@ class Config:
     # CSRF
     WTF_CSRF_TIME_LIMIT = None  # token lives as long as the session
 
-    # Rate limiting. Use a shared store (redis://...) when running >1 replica.
-    RATELIMIT_STORAGE_URI = os.environ.get("RATELIMIT_STORAGE_URI", "memory://")
+    # Rate limiting: counters are kept in memory (single host, no shared store needed).
+    RATELIMIT_STORAGE_URI = "memory://"
     RATELIMIT_ENABLED = _bool("RATELIMIT_ENABLED", True)
     LOGIN_RATE_LIMIT = os.environ.get("LOGIN_RATE_LIMIT", "10 per minute;60 per hour")
 
-    # Number of reverse proxies (ingress, load balancer) in front of the app.
+    # Number of reverse proxies (load balancer) in front of the app.
     TRUSTED_PROXY_COUNT = int(os.environ.get("TRUSTED_PROXY_COUNT", 0))
 
     # Passwords

@@ -75,10 +75,8 @@
 </form>
 
 <!-- FullCalendar JS (it injects its own CSS; the former stylesheet and locales URLs returned 404) -->
-<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js"
-  integrity="sha384-n4VL2mHw6ER8HxL4KH/pGa4ZTDkXrXtr5VHKdtXrgvrbP5MrydzsAFLP5kV9h9VY" crossorigin="anonymous"></script>
-<script src="https://cdn.jsdelivr.net/npm/@fullcalendar/core@6.1.8/locales-all.global.min.js"
-  integrity="sha384-YYjdcb8zuF+f20Bom2wJiymsHPYqKoDpiGAwomnTVdnFy9g3gGR7htzI0e/anxG1" crossorigin="anonymous"></script>
+<script src="{{ url_for('static', filename='vendor/fullcalendar/index.global.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/fullcalendar/locales-all.global.min.js') }}"></script>
 
 <script nonce="{{ csp_nonce }}">
   document.getElementById('add-row-btn').addEventListener('click', function () { addRow(); });

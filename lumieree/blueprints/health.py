@@ -1,4 +1,4 @@
-"""Liveness / readiness probes for Kubernetes (no authentication, no patient data)."""
+"""Liveness / readiness probes for the Docker health check (no authentication, no patient data)."""
 
 from flask import Blueprint, jsonify
 from sqlalchemy import text

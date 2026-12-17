@@ -2,6 +2,7 @@
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: lumieree
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lumieree}
@@ -24,18 +25,39 @@ services:
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
       BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      CLINIC_NAME: ${CLINIC_NAME:-Harmony TCM Healthcare}
+      CLINIC_NAME_ZH: ${CLINIC_NAME_ZH:-春秋堂中医药诊所}
+      CLINIC_REG_NO: ${CLINIC_REG_NO:-201223383}
+      CLINIC_ADDRESS: "${CLINIC_ADDRESS:-Blk 412 Bedok North Ave 2 #01-142 Singapore 460412    Tel: 9072 1288}"
     depends_on:
       db:
         condition: service_healthy
 
   web:
     build: .
+    restart: unless-stopped
     environment: *app_env
     ports:
+      # Published on all interfaces so other devices on the same Wi-Fi/LAN can open http://<this-pc-ip>:8080
       - "8080:8080"
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  # Daily database backup at BACKUP_HOUR_SGT:00 Singapore time into BACKUP_DIR (default ./backups); never deleted.
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    entrypoint: ["sh", "/backup-loop.sh"]
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-lumieree}
+      BACKUP_HOUR_SGT: ${BACKUP_HOUR_SGT:-18}
+    volumes:
+      - ./scripts/backup-loop.sh:/backup-loop.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   pgdata:

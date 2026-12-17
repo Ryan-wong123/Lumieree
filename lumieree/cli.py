@@ -61,4 +61,3 @@ def register_cli(app: Flask) -> None:
         except ValidationError as exc:
             raise click.ClickException(str(exc)) from exc
         click.echo(f"Super admin created: {user.username}")
-

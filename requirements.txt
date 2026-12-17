@@ -9,5 +9,4 @@ Flask-Limiter==4.1.1
 psycopg[binary]==3.3.8
 gunicorn==26.2.0
 reportlab==5.1.0
-redis==7.4.1
 segno==1.6.6

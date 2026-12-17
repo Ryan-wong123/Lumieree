@@ -14,12 +14,11 @@ simple dashboard. It is a server-rendered Flask application backed by PostgreSQL
 
 ```mermaid
 flowchart LR
-    B[Browser<br/>Bootstrap 5 + small inline JS] -->|HTTPS| I[Ingress / load balancer<br/>TLS termination]
-    I -->|HTTP :8080| W[lumieree-web pods<br/>gunicorn + Flask]
-    W -->|SQL, psycopg 3| P[(PostgreSQL 16)]
-    W -->|rate-limit counters| R[(Redis)]
-    J[migrate Job<br/>flask db upgrade] --> P
-    CDN[(jsDelivr / unpkg<br/>Bootstrap, FullCalendar, html5-qrcode)] -.->|static assets| B
+    B[Tablet / phone / PC browser<br/>Bootstrap 5 + small inline JS] -->|HTTP :8080| W[web container<br/>gunicorn + Flask]
+    W -->|SQL, psycopg 3| P[(PostgreSQL 16 container)]
+    M[migrate container<br/>flask db upgrade] --> P
+    K[backup container<br/>daily pg_dump] --> P
+    S[(static/vendor<br/>Bootstrap, FullCalendar, html5-qrcode)] -.->|same-origin assets| B
 ```
 
 There is no separate API tier and no JavaScript framework. A handful of JSON endpoints (`/api/medicines`,
@@ -36,11 +35,11 @@ every query is scoped to the logged-in account. Super admins manage accounts but
 | Database | PostgreSQL 16 via SQLAlchemy 2.0 (`Mapped[]` style) and psycopg 3; Flask-SQLAlchemy 3.1 |
 | Migrations | Alembic through Flask-Migrate (`migrations/`) |
 | Auth | Server-side accounts in PostgreSQL, Werkzeug scrypt password hashes, signed cookie session, optional TOTP two-factor (RFC 6238, stdlib; QR codes via `segno`) |
-| CSRF / rate limiting | Flask-WTF `CSRFProtect`; Flask-Limiter (memory or Redis storage) |
+| CSRF / rate limiting | Flask-WTF `CSRFProtect`; Flask-Limiter (in-memory storage) |
 | PDF receipts | ReportLab (CJK via bundled CID font `STSong-Light`, or Noto Sans CJK when `FONT_DIR` provides it) |
-| Front end | Jinja2 templates, Bootstrap 5.3 (CDN), FullCalendar 6 (CDN), html5-qrcode (CDN) |
+| Front end | Jinja2 templates, Bootstrap 5.3, Bootstrap Icons, FullCalendar 6, html5-qrcode (all vendored under `static/vendor/`, no CDN) |
 | Serving | gunicorn (3 workers × 2 threads by default), non-root container, port 8080 |
-| Packaging / deploy | Docker multi-stage image, docker-compose (local), Kubernetes manifests with kustomize |
+| Packaging / deploy | Docker multi-stage image, docker-compose (the clinic PC on its own Wi-Fi) |
 | Quality | pytest (SQLite by default, PostgreSQL in CI), ruff, GitHub Actions (actions pinned to commit SHAs), Trivy scans, Dependabot |
 
 ## 3. Repository layout
@@ -69,15 +68,13 @@ lumieree/
 templates/                   Jinja2 pages (layout.html + one template per page, error.html)
 migrations/                  Alembic environment and versions/
 tests/                       pytest suite (auth, authorization, tenant isolation, features, security hardening, legacy import, docs)
-k8s/base, k8s/overlays/, k8s/addons/  Kubernetes manifests: base, overlays (production, in-cluster-postgres, aws-k3s), cert-manager issuers (section 9)
+scripts/backup-loop.sh     Daily `pg_dump` loop run by the compose `backup` service (own-Wi-Fi deployment)
+scripts/setup-clinic-pc.ps1, scripts/start-lumieree.ps1, Setup-Clinic-PC.bat  One-click Windows host set-up (firewall, power, sign-in task, `.env`) and the sign-in start-up script
+scripts/uninstall-clinic-pc.ps1, Uninstall-Clinic-PC.bat  Reverts the set-up: removes the sign-in task and firewall rule, runs `docker compose down`, restores the saved sleep timeouts (never deletes data)
+static/vendor/               Self-hosted third-party front-end files (versions pinned; SHA-384 equal to the former CDN SRI hashes)
 scripts/check_docs_updated.py  Docs-sync gate used by CI, git hook and the Claude Code Stop hook
 .github/workflows/ci.yml     Lint, tests (PostgreSQL), migration round-trip, docs gate, Trivy (repo + image), image build
 .github/dependabot.yml       Weekly update PRs for pip, GitHub Actions and Docker base images
-.github/workflows/zap-baseline.yml  Manual passive OWASP ZAP scan of the production site (report attached to the run)
-deploy/deploy.sh             Release script run on the server: migrate -> roll out -> verify -> smoke test -> rollback on failure
-deploy/ssm-document.json     AWS Systems Manager document `lumieree-deploy` (input: a 40-character git SHA only)
-deploy/site.env              SITE_HOST: the one place the public hostname is defined (deploy script, CI smoke test, ZAP)
-deploy/rollback-drill.sh     Rollback drill on a throwaway namespace (bad image + never-ready pod, probed continuously)
 Dockerfile, docker-compose.yml, .dockerignore
 ```
 
@@ -197,14 +194,13 @@ Rules:
 | Cross-tenant access (IDOR) | `owner_id` on every row; `owned_by` / `get_owned` helpers; foreign ids in visit payloads are dropped; covered by `tests/test_tenant_isolation.py` |
 | Session forgery | `SECRET_KEY` required (≥ 32 chars) in production, app refuses to start otherwise; cookies are `HttpOnly`, `SameSite=Lax`, `Secure` in production, 8 h lifetime |
 | Stale privileges | User row re-read each request; `session_version` bumped on password/role/active change |
-| Brute force | Login rate limit (Redis-backed when multiple replicas), generic error, dummy hash for unknown users, scrypt hashing, password length ≥ 12 |
+| Brute force | Login rate limit (per worker, in memory), generic error, dummy hash for unknown users, scrypt hashing, password length ≥ 12 |
 | CSRF | Flask-WTF on all unsafe methods; state-changing GET routes were converted to POST |
-| XSS | Jinja autoescape; DOM APIs instead of string-built HTML in the appointments page; CSP `script-src` has no `'unsafe-inline'`: inline scripts need the per-request nonce and inline event handlers are not used (`data-*` attributes instead); `tests/test_security_hardening.py` scans templates for violations |
-| Tampered CDN assets | Every third-party `<script>` / `<link>` carries a Subresource Integrity hash (`integrity` + `crossorigin`); CI test fails if one lacks it |
+| XSS | Jinja autoescape; DOM APIs instead of string-built HTML in the appointments page; CSP `script-src` has no `'unsafe-inline'`: inline scripts need the per-request nonce and inline event handlers are not used (`data-*` attributes instead); `font-src` also allows `data:` because FullCalendar embeds its prev/next icon font that way; `tests/test_security_hardening.py` scans templates for violations |
+| Tampered third-party assets | No CDN at runtime: libraries are vendored in `static/vendor/` and served same-origin, so the CSP allows no external hosts; the CI test still fails if any template loads an external `<script>` / `<link>` without a Subresource Integrity hash |
 | Stolen password | TOTP second factor, **mandatory for `admin` and `super_admin` accounts** (`REQUIRE_MFA_FOR_ADMINS`, on by default in production: until it is set up they can only reach Settings and Logout, and they cannot turn it off) and optional for staff (30 s step, ±1 step drift, each code usable once), 8 single-use recovery codes stored as hashes, 5-minute / 5-try pending login, rate limits, super-admin reset path and the `flask reset-mfa` break-glass command; enabling or disabling signs out other browsers |
-| Brute force noticed late | The `failed-login-alert` CronJob counts `auth.login_failed` + `auth.mfa_failed` audit rows every 5 minutes and publishes an SNS e-mail when there are at least 5 in 5 minutes (top source addresses included); its pod can reach only DNS, PostgreSQL, the metadata service and HTTPS |
 | No accountability / forensics | `audit_log` records sign-ins (success, failure, 2FA), password / e-mail / 2FA changes, patient view / create / update / export / erase, receipts, CSV exports and user management with actor, tenant and IP; the viewer is tenant-scoped |
-| Compromised CI / supply chain into production | Deploy role trusts only the `main` branch of this repository through OIDC (no stored keys), can only run one SSM document whose only parameter is a validated 40-hex SHA, and the deployed script comes from the reviewed commit; branch protection on `main` (pull request + passing checks) is what makes "merged" mean "reviewed and green"; Trivy and pinned actions limit what CI itself runs |
+| Compromised CI / supply chain | Branch protection on `main` (pull request + passing checks) makes "merged" mean "reviewed and green"; Trivy and actions pinned to commit SHAs limit what CI itself runs; CI holds no cloud credentials and does not deploy |
 | Data-subject requests | `/patients/<id>/export.json` (access) and `/patients/delete/<id>` (erasure incl. visits), both audited |
 | Mass assignment | Explicit field whitelists per form (`_patient_from_form`, `_medicine_from_form`) |
 | Open redirect | `is_safe_next()` for `next` parameters |
@@ -212,14 +208,14 @@ Rules:
 | Price tampering | PDF totals recomputed server-side from the queue item and visit |
 | Double dispensing | Row lock (`SELECT … FOR UPDATE`) plus `stock_deducted` flag; atomic `UPDATE` clamped at zero |
 | Information leakage | Generic error pages, no stack traces, no debug mode, `Cache-Control: no-store` |
-| Secrets | Nothing in the repo; `.gitignore` blocks key files; Kubernetes Secret created out-of-band |
-| Container | Non-root UID 10001, read-only root FS, all capabilities dropped, seccomp `RuntimeDefault`, restricted Pod Security |
+| Secrets | `.env` (admin password, `SECRET_KEY`, database password) is **deliberately committed** so a new PC needs no hand-made file; anyone with the repository can read it, so the repository must stay private and the admin password should be changed in the app after first login; key files stay git-ignored |
+| Container | Non-root UID 10001, Debian security updates applied, pip / setuptools removed from the runtime image |
 
 Known gaps (tracked in PRD §10): `style-src` still allows `'unsafe-inline'` (templates use style attributes); the
 TOTP secret is stored unencrypted in PostgreSQL (the database volume is encrypted at rest; encrypting the column would
 tie it to a key that must survive `SECRET_KEY` rotation); the audit log has no retention policy or off-database copy;
 erasing a patient removes appointment entries by name (and contact number when both sides have one), which is a
-heuristic because appointments are free text not linked to patients; the failed-login alert is a simple count
+heuristic because appointments are free text not linked to patients
 (no per-IP lock-out, and a sustained attack sends an e-mail every 5 minutes); no per-clinic multi-user tenancy.
 
 ## 8. Configuration reference
@@ -235,7 +231,6 @@ Environment variables read by the application (defaults in `lumieree/config.py`)
 | `SESSION_LIFETIME_SECONDS` | `28800` | Session lifetime |
 | `MAX_UPLOAD_BYTES` | `2097152` | Request size limit (CSV import) |
 | `RATELIMIT_ENABLED` | `true` | Toggle rate limiting |
-| `RATELIMIT_STORAGE_URI` | `memory://` | Use `redis://…` with more than one replica |
 | `LOGIN_RATE_LIMIT` | `10 per minute;60 per hour` | Limit on `POST /login` per client IP |
 | `TRUSTED_PROXY_COUNT` | `0` | Number of reverse proxies in front of the app |
 | `MIN_PASSWORD_LENGTH` | `12` | Password policy |
@@ -244,71 +239,34 @@ Environment variables read by the application (defaults in `lumieree/config.py`)
 | `FONT_DIR` | – | Directory with `NotoSansCJKsc-Regular.otf` / `-Bold.otf` (optional) |
 | `LOG_LEVEL` | `INFO` | Root log level |
 | `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD`, `BOOTSTRAP_ADMIN_EMAIL` | – | Used by `flask ensure-super-admin` |
+| `BACKUP_HOUR_SGT`, `BACKUP_DIR` | `18`, `./backups` | Compose `backup` service (`scripts/backup-loop.sh`): hour of the daily dump in Singapore time (UTC+8, no DST) and the host folder it is written to (`scripts/start-lumieree.ps1` sets it to `Downloads\Lumieree-backups` of the signed-in user at every start; not stored in `.env`); dumps are never deleted |
 | `PORT`, `WEB_CONCURRENCY` | `8080`, `3` | Used by the container start command (gunicorn) |
 | `TEST_DATABASE_URL` | `sqlite://` | Database for pytest (CI uses PostgreSQL) |
 
 ## 9. Deployment architecture
 
-```mermaid
-flowchart TB
-    subgraph ns[namespace lumieree · Pod Security: restricted]
-        ING[Ingress<br/>TLS via cert-manager] --> SVC[Service lumieree-web :80]
-        SVC --> D[Deployment lumieree-web<br/>2-6 replicas · HPA 70% CPU · PDB minAvailable 1]
-        D --> RS[(Redis<br/>rate limits)]
-        D --> PG[(PostgreSQL<br/>managed, or StatefulSet overlay)]
-        MJ[Job lumieree-migrate<br/>flask db upgrade + ensure-super-admin] --> PG
-        BK[CronJob postgres-backup<br/>in-cluster overlay only] --> PG
-    end
-```
+The only supported deployment is Docker Compose on one PC (see the README for the one-click Windows set-up).
 
 * **Image**: multi-stage `Dockerfile` (builder venv built without pip → slim runtime), non-root, `HEALTHCHECK` on
   `/healthz`. The runtime stage applies Debian security updates (`apt-get upgrade`) and removes pip / setuptools / wheel,
   which the app never uses at run time (they only add attack surface and scanner findings).
   gunicorn runs without the control socket and with `/dev/shm` worker temp files so the root FS can be read-only.
 * **Local**: `docker compose up --build` starts PostgreSQL, a one-shot `migrate` service (also bootstraps the first
-  super admin from `BOOTSTRAP_ADMIN_*`), then the web service on `localhost:8080`.
-* **Kubernetes** (`k8s/`): `base/` (namespace, ServiceAccount without token, ConfigMap, Deployment, Service,
-  Ingress, HPA, PDB, NetworkPolicies default-deny + allow-lists, Redis, `secret.example.yaml`, `migrate-job.yaml`),
-  `overlays/production` (managed database; host, image tag and replicas patched), `overlays/in-cluster-postgres`
-  (adds a PostgreSQL StatefulSet + nightly `pg_dump` CronJob to a PVC) and `overlays/aws-k3s` (see below), plus
-  `addons/cluster-issuer.yaml` (Let's Encrypt ClusterIssuers for cert-manager). Manifests are validated against the
-  Kubernetes 1.31 schema; `kustomize build` has not been run in CI.
-* **AWS reference deployment** (`overlays/aws-k3s`, runbook in `docs/deployment.md`): one EC2 instance (`t3.medium`,
-  or `c7i-flex.large` on the AWS Free plan) with an Elastic IP running **k3s** (Kubernetes Secrets encrypted at rest with
-  `secrets-encryption`), ingress-nginx (`externalTrafficPolicy=Local` to keep client IPs) and cert-manager
-  (Let's Encrypt HTTP-01), DNS via a **DuckDNS** A record to the Elastic IP, PostgreSQL as a StatefulSet on the encrypted
-  EBS root volume, and a nightly CronJob (`postgres-backup-s3`) that uploads `pg_dump` files to a private, versioned,
-  encrypted **S3** bucket using the instance's IAM role (IMDSv2, hop limit 2; only the backup pod may reach the metadata
-  service). Extra NetworkPolicies allow the cert-manager solver and the backup pod. Single node = no high availability.
-  **Admin access** is through AWS Systems Manager Session Manager (the instance role carries
-  `AmazonSSMManagedInstanceCore`); the security group opens only 80 and 443, **not 22**. Daily EBS snapshots (Data
-  Lifecycle Manager, 7 kept, volume tag `Backup=lumieree-daily`), a CloudTrail trail (multi-region, log validation,
-  private bucket) and a Route 53 health check on `/healthz` with a CloudWatch alarm e-mailing an SNS topic
-  (`lumieree-alerts`) provide recovery, audit and uptime alerting. The `failed-login-alert` CronJob (`lumieree-alert`
-ConfigMap holds the topic, window and threshold) uses the instance role's `sns:Publish` on that topic. The PostgreSQL
-pod runs with a **read-only root filesystem** (writable: the data volume, the socket directory and `/tmp`). The public
-hostname is defined once in `deploy/site.env`; moving to a purchased domain is a DNS record plus a one-line change
-(runbook §18).
-* **Release pipeline (CD)**: every commit merged to `main` that passes the CI jobs is deployed automatically
-  (details in §11). The `deploy` job assumes an AWS role through GitHub OIDC and runs the SSM document
-  `lumieree-deploy` with the commit SHA; the server fetches that exact commit and runs `deploy/deploy.sh`, which checks
-  the image is published, runs the migration Job, applies the overlay with the SHA as image tag, verifies the Deployment
-  runs that image, smoke-tests `/readyz` and `/healthz` through the ingress, and runs `kubectl rollout undo` if the
-  rollout or smoke test fails. The runbook's manual steps remain the fallback.
-* **Migrations** run as a separate Job **before** a rollout (never at web start-up) so replicas cannot race.
-  Rolling updates use `maxUnavailable: 0`; schema changes must therefore be backward compatible for one release
-  (expand → deploy → contract).
-* **Scaling**: the web tier is stateless (sessions are signed cookies); shared state lives in PostgreSQL and Redis.
-* **Secrets**: `lumieree-secrets` (`SECRET_KEY`, `DATABASE_URL`, bootstrap admin) and, for the in-cluster overlay,
-  `postgres-credentials`, created out-of-band (Sealed Secrets / External Secrets / SOPS recommended).
-* **Operations**: see `docs/deployment.md` for the step-by-step runbook, rollback and backup/restore.
+  super admin from `BOOTSTRAP_ADMIN_*`), then the web service on port 8080, published on all interfaces so devices on the same Wi-Fi can reach `http://<host-ip>:8080`; `db`, `web` and `backup` use `restart: unless-stopped`; the `backup` service writes a gzipped `pg_dump` to `BACKUP_DIR` every day at `BACKUP_HOUR_SGT`:00 Singapore time (plus a catch-up dump at start-up if the most recent 18:00 passed without one) and never deletes old files. `Setup-Clinic-PC.bat` runs `scripts/setup-clinic-pc.ps1` (administrator): uses the `.env` in the project folder (creating one with random secrets only if it is missing), opens the firewall for port 8080 on every network profile (Public, Private, Domain), turns off AC sleep/hibernate and registers the `Lumieree Start` sign-in task that runs `scripts/start-lumieree.ps1` (sets `BACKUP_DIR` to the signed-in user's `Downloads\Lumieree-backups` in the process environment, so the committed `.env` holds no machine-specific path; starts Docker Desktop, runs `docker compose up -d --build`, waits for `/healthz`, then opens the default browser at `http://<current-LAN-IP>:8080` and saves that URL to `lumieree-address.txt`; no router changes needed). The set-up first saves the original AC sleep/hibernate timeouts to `clinic-pc-original-settings.json` (git-ignored); `Uninstall-Clinic-PC.bat` (administrator) undoes the task, firewall rule and power changes and stops the containers, because their `restart: unless-stopped` policy would otherwise bring them back with Docker Desktop.
+* **Migrations** run in the separate `migrate` service before the web service starts (never at web start-up);
+  schema changes must stay backward compatible for one release (expand → deploy → contract).
+* **Secrets**: `.env` (committed to the repo on purpose; the set-up script only generates one when it is missing) holds `SECRET_KEY`,
+  `POSTGRES_PASSWORD` and the bootstrap admin credentials.
+* **Operations**: updating means `docker compose up -d --build` (done automatically at every sign-in by the
+  `Lumieree Start` task); the own-Wi-Fi set-up and restore steps are in the README. There is no cloud or cluster
+  deployment and CI does not deploy.
 
 ## 10. Observability
 
 Structured-enough text logs to stdout (`LOG_LEVEL`), including login success/failure with username and client IP,
 gunicorn access logs, and stack traces for unhandled exceptions. Probes: `/healthz` (process), `/readyz` (database).
 Security-relevant events and access to patient records are also stored in the `audit_log` table (viewer at
-`/admin/audit`). On AWS an external Route 53 health check alarms by e-mail when `/healthz` fails. There is no metrics
+`/admin/audit`). There is no metrics
 endpoint or tracing yet (PRD §10).
 
 ## 11. Testing and CI
@@ -317,26 +275,13 @@ endpoint or tracing yet (PRD §10).
   authentication, authorization, tenant isolation (IDOR, mass assignment), dispensing/stock invariants, receipts,
   CSV import/export safety, XSS escaping, rate limiting, two-factor login (replay, lock-out, recovery codes, reset),
   the audit log, CSP nonce / SRI, patient export and erasure, and docs/code consistency.
-* CI (`.github/workflows/ci.yml`): `ruff check` + `ruff format --check`, `pytest` on PostgreSQL **and a Redis service**
-  (`tests/test_ratelimit_redis.py` proves the Redis-backed login rate limit with the real client), a migration
+* CI (`.github/workflows/ci.yml`): `ruff check` + `ruff format --check`, `pytest` on PostgreSQL, a migration
   round-trip (`upgrade` → `check` → `downgrade base` → `upgrade`), the docs-sync gate on pull requests, a Trivy
-  filesystem scan (dependencies, secrets, Dockerfile / Kubernetes misconfiguration; fails on fixable HIGH/CRITICAL;
+  filesystem scan (dependencies, secrets, Dockerfile misconfiguration; fails on fixable HIGH/CRITICAL;
   reviewed exceptions live in `.trivyignore.yaml`, each with a reason),
-  and the container image build with a Trivy image scan before it is pushed to GHCR from `main` (the owner name is
-  lower-cased because registry names must be). GitHub Actions are pinned to commit SHAs and the Dockerfile and CI
+  and a container image build with a Trivy image scan (nothing is published). GitHub Actions are pinned to commit SHAs and the Dockerfile and CI
   PostgreSQL base images to digests; `.github/dependabot.yml` opens weekly update PRs (pip, Actions, Docker).
-* **Continuous deployment**: the `deploy` job in `ci.yml` (`needs: [test, trivy-fs, image]`, only for pushes to `main`,
-  serialised by a `production-deploy` concurrency group that never cancels a running deploy) requests
-  `id-token: write`, assumes `lumieree-github-deploy` (OIDC trust limited to `repo:Ryan-wong123/Lumieree:ref:refs/heads/main`;
-  permission only to run the `lumieree-deploy` SSM document on the one instance, plus read command results) and waits for
-  the command. It then smoke-tests the public site (`/readyz`, `/healthz`, HTTP -> HTTPS 308, nonce CSP). No AWS keys are
-  stored in GitHub. `tests/test_deploy_config.py` pins these properties (valid script, SHA-only document, gated
-  keyless job, full-name image override).
-* `deploy/rollback-drill.sh` (run manually on the server) rehearses a failed release on a throwaway namespace: a bad
-  image and a never-ready pod are rolled back with the same `kubectl rollout undo` sequence as `deploy.sh` while the
-  service is probed every half second (it must answer with the old version, with zero failed probes).
-* `.github/workflows/zap-baseline.yml` (manual) runs a passive OWASP ZAP baseline scan against the production URL; it
-  covers the unauthenticated pages only (it does not log in), so authenticated pages rely on the tests above.
+* CI only tests and scans (code, dependencies, secrets, Dockerfile and the built image); it publishes and deploys nothing.
 
 ## 13. Decision log
 
@@ -347,34 +292,34 @@ endpoint or tracing yet (PRD §10).
 | JSONB snapshots for visit meds/services and queue items | Matches the original document shape; histories stay immutable |
 | Roles: dashboard/exports need `admin`; user management needs `super_admin` | The original `/admin` area was reachable by everyone; the unused `require_admin` helper showed the intent |
 | Removed the unreachable `/prescriptions/create` and `/receipt/<prescription_id>` routes | Template never existed; flow replaced by visits → front desk queue |
-| Migrations as a Job, not at start-up | Avoid races between replicas |
-| Redis only for rate limiting | Required for correct limits across replicas; holds no patient data |
-| AWS reference deployment = EC2 + k3s + S3 + DuckDNS (not EKS/RDS) | Cheapest way to run real Kubernetes for one clinic; S3 gives durable off-instance backups; EKS + RDS remain the upgrade path for HA |
-| Backups via IAM instance role, not stored AWS keys | No long-lived credentials in the cluster; NetworkPolicy limits metadata-service access to the backup pod |
 | TOTP implemented with the standard library; QR codes via `segno` | RFC 6238 is ~40 lines and avoids a heavy dependency; `segno` is pure Python with no dependencies |
 | TOTP secrets stored unencrypted in the database | An encryption key would have to survive `SECRET_KEY` rotation and live next to the database credentials anyway; revisit with a KMS-backed key |
 | Two-factor optional per account, not enforced | Avoids locking out existing users; a super admin can reset it. Enforcement for admins is a roadmap item |
 | Audit log in PostgreSQL, append-only by convention, `SET NULL` foreign keys | Survives user deletion without a separate service; the attempted name of an unknown user is never stored |
 | CSP nonces instead of extracting all inline scripts | Smallest change that removes `'unsafe-inline'` from `script-src`; inline handlers replaced by `data-*` attributes |
-| Overlay `images:` entries match the full image name, not `lumieree` | The base already renames `lumieree` to `ghcr.io/ryan-wong123/lumieree:latest`; an overlay entry still matching `lumieree` finds nothing and silently keeps `:latest`. The runbook now checks the running image after a deploy |
-| CD through an SSM document + OIDC role, not SSH or stored keys | Port 22 is closed; SSM is already the admin path and is audited in CloudTrail. A custom document with a regex-validated SHA parameter means a stolen CI token can only deploy a commit, not run arbitrary commands |
-| Deploy script lives in the repo and runs from the commit being deployed | One reviewed source of truth; no unmanaged script on the server. Trade-off: whoever can merge to `main` can change what runs as the deploy, hence branch protection |
-| Migrate first, then roll out, auto-rollback on failure | Migrations are expand-only so the old version keeps working; if the new version fails its rollout or smoke test, `rollout undo` restores the previous revision (the new schema stays, which the old version tolerates) |
-| Every merge to `main` deploys, no manual approval gate | Requested; the safety net is required checks, the smoke test and automatic rollback. A GitHub `production` environment with required reviewers can be added later without changing the pipeline |
-| `redis` client held below 8 (7.4.1); Dependabot ignores its major updates | Flask-Limiter's `limits` package declares `redis<8`, and production rate limiting runs on Redis, so an unsupported client could break login with errors. A real-Redis CI test guards the combination |
-| PostgreSQL pod runs with a read-only root filesystem (no Trivy exception) | Tested first on a throwaway pod: fresh start, writes, a forced crash and recovery on the existing data, and a write attempt on `/` all behaved correctly. Only `/tmp` needed adding to the existing socket-directory `emptyDir`. The earlier KSV-0014 exception was removed |
 | Two-factor mandatory for administrators, with `flask reset-mfa` as break-glass | An administrator account is the highest-value target; enforcement is a setting (`REQUIRE_MFA_FOR_ADMINS`) and a locked-out admin can always be reset by another super admin or through the CLI over Session Manager |
-| Failed-login alert as a CronJob that reads the audit log and publishes to SNS | Reuses the proven backup-pod pattern and the existing alert topic; no SMTP credentials in the app, no log-shipping agent. Trade-off: a simple threshold, polled every 5 minutes |
 | Appointment entries are erased by name (+ contact) | Appointments are free text with no link to patients; matching on name, and on the contact number when both sides have one, avoids deleting a different person's booking while still removing the erased patient's |
-| One `deploy/site.env` for the hostname | The deploy script, the CI smoke test and the ZAP scan can no longer disagree about the site address, and a domain change is a single reviewed edit |
-| Rollback drill on a throwaway namespace, not the live site | Proves detection and rollback mechanics (bad image and never-ready pod) under continuous probing without risking the clinic; the migration step and smoke test inside `deploy.sh` are exercised by every real release |
-| Session Manager instead of SSH, port 22 closed | Removes the internet-reachable admin port and the moving-IP allow-list; access is controlled by IAM and logged by CloudTrail |
-| GuardDuty not enabled | Requires a paid AWS account plan (the Free plan returns `SubscriptionRequiredException`); revisit after upgrading |
 
 ## 14. Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-12-17 | Removed the Redis option: `redis` dependency, `tests/test_ratelimit_redis.py`, the CI Redis service and `TEST_REDIS_URL`, the Dependabot redis rule and the `RATELIMIT_STORAGE_URI` environment variable (the limiter is fixed to in-memory storage; with 3 gunicorn workers the effective login limit is per worker, accepted for a single clinic) |
+| 2026-12-17 | CI stripped back to tests and scans: the image job still builds and Trivy-scans the image but no longer logs in to or pushes to GHCR (no `packages: write`, no image tags); nothing is published or deployed |
+| 2026-12-17 | Removed Kubernetes: the whole `k8s/` tree (base, production and in-cluster-postgres overlays, cert-manager issuer), `tests/test_k8s_config.py` and the `k8s/` references in `.gitignore`, `.dockerignore`, the docs-sync trigger list and comments. Docker Compose on one PC is the only deployment; the Redis-backed rate-limit option stays in the application code |
+| 2026-12-17 | Removed all AWS deployment material: `deploy/` (deploy script, SSM document, rollback drill, `site.env`), `k8s/overlays/aws-k3s` (S3 backup, alert CronJob, extra NetworkPolicies), the CI `deploy` job (OIDC role, SSM), the ZAP baseline workflow, `tests/test_deploy_config.py` (kept the two still-relevant checks in `tests/test_k8s_config.py`) and the `alert` rule in the PostgreSQL NetworkPolicy; the failed-login e-mail alert no longer exists. CI now stops after publishing the image |
+| 2026-12-17 | Removed `docs/deployment.md` and `docs/local-network.md` (the AWS runbook and the own-Wi-Fi runbook) and every live reference to them in docs, scripts and manifests; older change-log rows still name them as history |
+| 2026-12-17 | README: full setup guide (clinic PC on own Wi-Fi, developer Docker, no Docker) |
+| 2026-12-18 | `Uninstall-Clinic-PC.bat` no longer asks whether to stop the containers: it always runs `docker compose down` (the only prompt left is the administrator permission) |
+| 2026-12-18 | Added `Uninstall-Clinic-PC.bat` / `scripts/uninstall-clinic-pc.ps1` to revert the clinic-PC set-up (task, firewall rule, containers, power settings); the set-up now records the original sleep timeouts in `clinic-pc-original-settings.json` so they can be restored exactly |
+| 2026-12-18 | Set-up simplified: the automatic Windows sign-in prompt and the BIOS recommendation are removed (someone always signs in each morning); the set-up script uses the project's `.env` (committed to the repo on purpose so installs need no hand-made file; trade-off: the same admin password and secrets on every install, so keep the repository private and change the admin password in the app) and `BACKUP_DIR` is computed per PC by `scripts/start-lumieree.ps1` instead of being written into `.env` |
+| 2026-12-17 | Backup catch-up rule: at start-up the `backup` service dumps immediately when the most recent scheduled time (18:00 SGT) has no backup newer than it, so a PC that is off at 18:00 still gets one backup per day when it is next started; BIOS power-on setting is now only an optional recommendation in the set-up output |
+| 2026-12-17 | Set-up script can enable Windows auto sign-in (opt-in). Trade-off: Windows stores the password unencrypted in `HKLM\...\Winlogon\DefaultPassword`, so it is only for a PC in a locked room; the script warns, validates the password and documents how to undo it |
+| 2026-12-17 | Own-Wi-Fi host scripts: firewall rule now `-Profile Any` (Wi-Fi may stay Public; no network-profile prompt), the start-up script opens the browser at the PC's current IP instead of printing it, router reservation is optional (documented trade-off: a changed DHCP address means the tablets need the new URL) |
+| 2026-12-17 | Own-Wi-Fi host automation: `Setup-Clinic-PC.bat` / `scripts/setup-clinic-pc.ps1` / `scripts/start-lumieree.ps1`; backups now run daily at 18:00 Singapore time into `BACKUP_DIR` (default Downloads\Lumieree-backups via the set-up script) with no deletion (replaces `BACKUP_INTERVAL_HOURS` / `BACKUP_KEEP_DAYS`); `CLINIC_*` receipt settings passed through compose; `.env.example` removed (the set-up script and `docs/local-network.md` replace it) |
+| 2026-12-17 | Fully offline front end: Bootstrap, Bootstrap Icons, FullCalendar and html5-qrcode vendored in `static/vendor/` (hashes verified against the old SRI values), templates use `url_for('static', ...)`, CSP no longer lists jsDelivr/unpkg, Dockerfile copies `static/`; compose `backup` service (daily gzipped `pg_dump`, 14-day retention) with `scripts/backup-loop.sh` |
+| 2026-12-17 | Own-Wi-Fi deployment: `restart: unless-stopped` on `db`/`web` in compose, new runbook `docs/local-network.md` (firewall rule, fixed IP, plain-HTTP cookie settings) |
+| 2026-12-17 | CSP `font-src` now allows `data:` so FullCalendar's embedded arrow icon font loads (calendar prev/next buttons showed empty boxes) |
 | 2026-12-17 | Removed the one-off Firestore import (`import-firestore`, `legacy_import.py`, `requirements-migrate.txt`, its tests) and every Firebase reference |
 | 2026-11-09 | `failed-login-alert` waits for PostgreSQL (`pg_isready` loop) before querying: on k3s the NetworkPolicy allow rules arrive a few seconds after pod start, so the first connection was refused (same cause as the earlier backup-job fix); found by triggering the job against the live cluster |
 | 2026-11-09 | Round-two hardening: `REQUIRE_MFA_FOR_ADMINS` (administrators confined to two-factor set-up, cannot turn it off) and `flask reset-mfa`; `failed-login-alert` CronJob (+ `alert` NetworkPolicy, SNS publish via the instance role); erasing a patient also removes matching appointment entries; PostgreSQL pod read-only root filesystem (tested on a throwaway pod; Trivy exception removed); `deploy/rollback-drill.sh` run and passed; hostname moved to `deploy/site.env` |

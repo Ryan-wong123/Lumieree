@@ -26,7 +26,7 @@ medicine and services, dispense at the front desk, keep inventory accurate, sche
 2. Correct stock: dispensing deducts inventory exactly once; voiding restores it.
 3. Bilingual UI (English / 简体中文) and bilingual receipt header.
 4. Safe to host publicly: strict tenant isolation, secure authentication, auditable deployment.
-5. Operable: containerised, Kubernetes-ready, health probes, migrations, backups.
+5. Operable: containerised, health probes, migrations, automatic daily backups, one-click set-up of the clinic PC.
 
 ### 1.3 Non-goals (for now)
 
@@ -97,7 +97,7 @@ only to the account that created them. Deleting an account deletes all of its da
 | --- | --- |
 | AUD-1 | The system records sign-ins (success, failure, second-factor failure, recovery-code use), logouts, password / e-mail / two-factor changes, patient view / create / update / export / erase, receipt views and PDFs, CSV exports, and account management, each with who, when, which record and the client IP |
 | AUD-2 | Admins read the log at **Audit Log** (newest first, filter by event prefix, paged). A clinic sees events on its own account; a super admin sees all |
-| AUD-4 | When at least 5 failed sign-ins (password or second factor) happen within 5 minutes, an e-mail alert with the top source addresses is sent through the alert topic (checked every 5 minutes) |
+| AUD-4 | ~~When at least 5 failed sign-ins (password or second factor) happen within 5 minutes, an e-mail alert with the top source addresses is sent through the alert topic (checked every 5 minutes)~~ **Removed 2026-12-17** (it depended on the AWS deployment) | Removed |
 | AUD-3 | Entries cannot be edited or deleted through the application and survive deletion of the user who caused them. The name typed for an unknown user is never stored |
 
 ### 4.3 Visits and prescriptions (Implemented)
@@ -155,33 +155,24 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Area | Requirement | Status |
 | --- | --- | --- |
-| Security | Tenant isolation on every query; CSRF protection; CSP (no inline scripts without a per-request nonce) and security headers; Subresource Integrity on third-party assets; optional two-factor; audit log; no secrets in the repository; production refuses to start with a weak `SECRET_KEY` | Implemented |
+| Security | Tenant isolation on every query; CSRF protection; CSP (no inline scripts without a per-request nonce) and security headers; all third-party front-end assets self-hosted (no external requests); optional two-factor; audit log; no secrets in the repository; production refuses to start with a weak `SECRET_KEY` | Implemented |
 | Supply chain | CI scans dependencies, the repository and the container image (Trivy) and fails on fixable HIGH/CRITICAL findings; GitHub Actions and base images are pinned; Dependabot proposes weekly updates | Implemented |
 | Privacy | Patient data may include NRIC and medical history. Operators must run the service under applicable law (e.g. Singapore PDPA): TLS everywhere, access limited to authorised accounts, backups encrypted at rest, deletion on request (account deletion removes all data). *This document is not legal advice.* | Partly implemented (see §10) |
-| Availability | Stateless web tier, ≥ 2 replicas, rolling updates with no downtime, PodDisruptionBudget, readiness/liveness probes | Implemented |
+| Availability | Containers restart automatically (compose restart policy) and the site starts at every Windows sign-in; readiness/liveness probes; single host, no high availability | Implemented |
 | Performance | Typical page renders < 300 ms for a clinic-sized dataset (thousands of patients); list pages query only the owner's rows through indexes | Target |
-| Scalability | Horizontal scaling through the HPA; shared rate-limit state in Redis | Implemented |
-| Data durability | PostgreSQL with daily logical backups (in-cluster overlay) or managed backups; restore procedure documented | Implemented |
+| Scalability | Sized for one clinic on one PC; login rate-limit counters are kept in memory (per worker) | Implemented |
+| Data durability | PostgreSQL with a daily logical backup at 18:00 Singapore time (never deleted); restore procedure in the README | Implemented |
 | Accessibility / browsers | Current Chrome, Edge, Safari, Firefox; mobile-friendly layout (Bootstrap) | Target |
 | Maintainability | Application factory + blueprints, automated tests on PostgreSQL, linting, docs kept in sync by CI | Implemented |
 
 ## 6. Release and deployment requirements
 
-* Single container image published by CI; configuration only through environment variables and Secrets.
-* **Continuous delivery**: a change merged to `main` is built, tested, scanned and, if everything passes, deployed to
-  production automatically with the commit SHA as the image tag. A release migrates the database first, verifies the
-  new version and rolls back automatically if it does not become healthy. `main` is protected so that only reviewed
-  (pull request) and green changes can reach it.
-* Database changes only through Alembic migrations, applied by a Job before rollout; backward-compatible for one release.
+* Single container image built from the `Dockerfile`; configuration only through environment variables (`.env`).
+* **Delivery**: CI only tests and scans (it publishes and deploys nothing). The clinic PC rebuilds from the project folder at every sign-in.
+* Database changes only through Alembic migrations, applied by the `migrate` service before the web service starts; backward-compatible for one release.
 * First super admin created by a bootstrap step, never through the public UI.
-* Reference production target: a single AWS EC2 instance running k3s, a DuckDNS sub-domain with a Let's Encrypt
-  certificate, and nightly database backups to a private encrypted S3 bucket (runbook: `docs/deployment.md`).
-  High availability (EKS + RDS, custom domain) is a later step.
-* The AWS reference deployment is operated without an open SSH port (AWS Systems Manager Session Manager), keeps
-  Kubernetes Secrets encrypted at rest, takes daily EBS snapshots, records account activity in CloudTrail and alerts by
-  e-mail when `/healthz` stops answering (details: `docs/deployment.md`).
-* Public deployment needs: a hostname with a TLS certificate, a managed PostgreSQL (or the in-cluster overlay with
-  off-cluster backup copies), a `SECRET_KEY`, and the bootstrap admin credentials (see `docs/deployment.md`).
+* Primary target: run `docker compose` on one PC and let phones/tablets on the same
+  Wi-Fi browse to `http://<pc-ip>:8080` (plain HTTP, works fully offline, daily automatic database backup at 18:00 Singapore time to the PC's Downloads folder, never deleted; one-click host set-up `Setup-Clinic-PC.bat`).
 
 ## 7. Success metrics
 
@@ -192,7 +183,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 ## 8. Dependencies and assumptions
 
-* Bootstrap, FullCalendar and html5-qrcode are loaded from public CDNs; the camera scanner needs HTTPS and a camera.
+* The camera scanner needs HTTPS (or `localhost`) and a camera, so it does not work over plain-HTTP LAN addresses; barcode entry by typing still works.
 * One account = one clinic = one data set. Several people who must share data currently share one login.
 * The receipt header is configured per deployment (single clinic identity), not per account.
 
@@ -202,13 +193,11 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 | --- | --- |
 | Database | PostgreSQL |
 | Authentication | Local accounts with hashed passwords |
-| Hosting | Docker image on Kubernetes (manifests provided) |
+| Hosting | Docker Compose on one PC on the clinic Wi-Fi |
 | Roles | Dashboard/exports restricted to `admin`; user management restricted to `super_admin` |
 | Dead features | The unreachable prescription-creation page and prescription receipt route were removed |
 | Login identifier | Username (previously a Gmail address was synthesised from the typed name) |
 | Two-factor | Optional per account (TOTP app + recovery codes); enforcement for admins is on the roadmap |
-| Admin access to the server | AWS Session Manager instead of SSH; port 22 closed |
-| Release process | Automatic deployment on every merge to `main` (no manual approval), with smoke test and automatic rollback |
 
 ## 10. Known limitations and roadmap
 
@@ -220,9 +209,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 | Encrypt stored TOTP secrets with a managed key | High |
 | Audit log retention policy and an off-database copy; per-address lock-out after repeated failures | Medium |
 | Password reset by e-mail | Medium |
-| Remove `'unsafe-inline'` from `style-src` (move style attributes into the stylesheet); self-host CDN assets | Low |
-| Enable GuardDuty (needs a paid AWS plan) | Medium |
-| Move to a purchased domain instead of the free DuckDNS name (needs the domain; the switch itself is one file, runbook §18) | High |
+| Remove `'unsafe-inline'` from `style-src` (move style attributes into the stylesheet) | Low |
 | Metrics endpoint and tracing; alerting on low stock / expiring batches | Medium |
 | Receipt numbering sequence and stored receipts (currently generated on demand, numbered by timestamp) | Medium |
 | Pagination for very large patient / inventory lists | Low |
@@ -237,6 +224,21 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-17 | Removed the Redis option for rate limiting (in-memory only; no requirement change) |
+| 2026-12-17 | §6: CI reduced to tests and scans; the container image is no longer published to GHCR |
+| 2026-12-17 | Removed Kubernetes (manifests and tests): Docker Compose on one PC is the only deployment; availability and scalability requirements reworded accordingly |
+| 2026-12-17 | Removed all AWS deployment material (deploy scripts, AWS overlay, CD pipeline, ZAP workflow): no cloud deployment, no automatic deploy, AUD-4 (failed-login e-mail alert) removed, roadmap items GuardDuty / purchased domain dropped; the clinic PC on its own Wi-Fi is the primary target |
+| 2026-12-17 | Removed `docs/deployment.md` (AWS runbook) and `docs/local-network.md`, and every reference to them; the clinic-PC setup and restore steps now live only in the README |
+| 2026-12-17 | README rewritten with the full clinic-PC, developer and no-Docker setup |
+| 2026-12-18 | §6: own-Wi-Fi option: one-click uninstall script that stops Lumieree starting automatically and restores the PC's settings, without deleting data |
+| 2026-12-18 | §6: own-Wi-Fi option: no automatic-sign-in option and no BIOS step (someone signs in each morning); the set-up uses the `.env` shipped in the project folder |
+| 2026-12-17 | §6: own-Wi-Fi option: a missed 18:00 backup is made up as soon as the PC is back |
+| 2026-12-17 | §6: own-Wi-Fi option: set-up script can turn on automatic Windows sign-in (opt-in, with a plain-text-password warning) so the site returns after a restart or power cut |
+| 2026-12-17 | §6: own-Wi-Fi option: firewall opened for all network types, the site opens in the browser at the PC's current address at every start-up, router address reservation optional |
+| 2026-12-17 | §6: own-Wi-Fi option: backups at 18:00 SGT without deletion, saved to Downloads; one-click Windows set-up script (firewall, no sleep, start at sign-in) |
+| 2026-12-17 | §5/§6/§10: third-party assets are now self-hosted (works offline); the own-Wi-Fi option gets an automatic daily backup; roadmap item "self-host CDN assets" done |
+| 2026-12-17 | §6: documented the own-Wi-Fi (no cloud) deployment option for tablets and phones on the clinic network |
+| 2026-12-17 | Fixed the appointment calendar's prev/next month buttons rendering as empty boxes (CSP blocked the icon font); no requirement change |
 | 2026-12-17 | Removed all Firebase/Firestore code and references (legacy import command, §4.9 data migration) |
 | 2026-11-09 | Round-two hardening: AUTH-13/14 (mandatory two-factor for administrators, break-glass reset), AUD-4 (failed-login e-mail alert), PAT-7 (erasure also removes appointment entries); PostgreSQL pod hardened; rollback drill passed; roadmap items done removed, custom-domain item added |
 | 2026-11-09 | §5 Supply chain: CI tooling (GitHub Actions) updated to current major versions, still pinned |

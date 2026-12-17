@@ -8,9 +8,7 @@ __pycache__
 .ruff_cache
 .env
 .env.*
-!.env.example
 tests
-k8s
 docs
 *.md
 data
