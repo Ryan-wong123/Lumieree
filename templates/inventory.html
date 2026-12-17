@@ -65,8 +65,7 @@
 {% endfor %}
 
 <!-- 🔁 Reusable Scanner Script -->
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"
-  integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
+<script src="{{ url_for('static', filename='vendor/html5-qrcode/html5-qrcode.min.js') }}"></script>
 <script nonce="{{ csp_nonce }}">
   document.getElementById('search-scan-btn').addEventListener('click', function () {
     toggleLiveScanner('search-barcode', 'search-form', this);

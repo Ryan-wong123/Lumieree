@@ -13,10 +13,10 @@ Whenever you change the codebase, update the documentation **in the same change 
 | --- | --- | --- |
 | A route / URL / HTTP method / access level | §5 Route inventory (exact `rule` string, methods, access) | Affected requirement(s) in §4 |
 | A model, column, constraint, index, or a migration | §6 Data model (+ ERD) | Data-related requirements; §10 if a limitation is removed |
-| An environment variable / config default | §8 Configuration table; also `.env.example`, `k8s/base/configmap.yaml` or the Secret template if relevant | §6 if deployment needs change |
+| An environment variable / config default | §8 Configuration table; also `docker-compose.yml` / `scripts/setup-clinic-pc.ps1` (the `.env` it generates) | §6 if deployment needs change |
 | Authentication, roles, permissions, session rules | §4 Request lifecycle, §7 Security architecture | §2 Roles, §4.1 AUTH-* |
 | A user-visible feature, page, wording of a rule, validation | §3/§5 if structure changed | §3 Journeys, §4 Requirements (add/modify IDs), §10 roadmap |
-| A dependency, Dockerfile, compose file, `k8s/`, CI workflow | §2 Stack, §9 Deployment, §11 CI | §6 Release requirements |
+| A dependency, Dockerfile, compose file, CI workflow | §2 Stack, §9 Deployment, §11 CI | §6 Release requirements |
 | A blueprint/module (added, renamed, removed) | §3 Repository layout | – |
 | A CLI command | §5 CLI list | §4.1 / §4.9 if user-facing |
 | A decision with trade-offs (library, pattern, policy) | §13 Decision log | §9 Resolved decisions |
@@ -88,4 +88,4 @@ flask --app wsgi create-super-admin               # interactive first admin
 - [ ] `ruff check`, `ruff format --check`, `pytest` all pass.
 - [ ] New migration included when the schema changed, and `flask db check` reports no drift.
 - [ ] `PRD.md` and `architecture.md` updated per §1, including both Change logs.
-- [ ] No secrets, keys, `.env` files or personal data committed.
+- [ ] No secrets, keys or personal data committed. The project's `.env` is the one deliberate exception (see `architecture.md` §7); never add other `.env` variants or real patient data.

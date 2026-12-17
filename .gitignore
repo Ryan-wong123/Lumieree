@@ -9,16 +9,18 @@ __pycache__/
 htmlcov/
 
 # Secrets & local config — never commit these
-.env
-.env.*
-!.env.example
 serviceAccount*.json
 *.pem
 *.key
-k8s/**/secret.yaml
-!k8s/**/secret.example.yaml
 
 # Editors / OS
 .idea/
 .vscode/
 .DS_Store
+
+# Local database backups
+backups/
+
+start-lumieree.log
+lumieree-address.txt
+clinic-pc-original-settings.json

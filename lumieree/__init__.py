@@ -34,10 +34,11 @@ def build_csp(nonce: str) -> str:
     return "; ".join(
         [
             "default-src 'self'",
-            f"script-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net https://unpkg.com",
+            f"script-src 'self' 'nonce-{nonce}'",
             # Inline style attributes are still used by the templates; scripts are the injection risk that matters.
-            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
-            "font-src 'self' https://cdn.jsdelivr.net",
+            "style-src 'self' 'unsafe-inline'",
+            # data: is needed for FullCalendar's embedded icon font (prev/next arrows).
+            "font-src 'self' data:",
             "img-src 'self' data:",
             "connect-src 'self'",
             "object-src 'none'",

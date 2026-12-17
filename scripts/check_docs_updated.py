@@ -31,7 +31,6 @@ ARCH_TRIGGERS = (
     "migrations/versions/",
     "Dockerfile",
     "docker-compose.yml",
-    "k8s/",
     "requirements.txt",
     ".github/workflows/",
 )
