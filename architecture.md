@@ -280,7 +280,7 @@ endpoint or tracing yet (PRD §10).
   filesystem scan (dependencies, secrets, Dockerfile misconfiguration; fails on fixable HIGH/CRITICAL;
   reviewed exceptions live in `.trivyignore.yaml`, each with a reason),
   and a container image build with a Trivy image scan (nothing is published). GitHub Actions are pinned to commit SHAs and the Dockerfile and CI
-  PostgreSQL base images to digests; `.github/dependabot.yml` opens weekly update PRs (pip, Actions, Docker).
+  PostgreSQL base images to digests; `.github/dependabot.yml` opens weekly update PRs (one grouped PR for all pip packages, Actions, Docker; the Docker rule ignores Python minor/major version bumps so the image stays on `python:3.13-slim`).
 * CI only tests and scans (code, dependencies, secrets, Dockerfile and the built image); it publishes and deploys nothing.
 
 ## 13. Decision log
@@ -310,6 +310,7 @@ endpoint or tracing yet (PRD §10).
 | 2026-12-17 | Removed all AWS deployment material: `deploy/` (deploy script, SSM document, rollback drill, `site.env`), `k8s/overlays/aws-k3s` (S3 backup, alert CronJob, extra NetworkPolicies), the CI `deploy` job (OIDC role, SSM), the ZAP baseline workflow, `tests/test_deploy_config.py` (kept the two still-relevant checks in `tests/test_k8s_config.py`) and the `alert` rule in the PostgreSQL NetworkPolicy; the failed-login e-mail alert no longer exists. CI now stops after publishing the image |
 | 2026-12-17 | Removed `docs/deployment.md` and `docs/local-network.md` (the AWS runbook and the own-Wi-Fi runbook) and every live reference to them in docs, scripts and manifests; older change-log rows still name them as history |
 | 2026-12-17 | README: full setup guide (clinic PC on own Wi-Fi, developer Docker, no Docker) |
+| 2026-12-18 | Dependency updates (replacing Dependabot PRs 40-43): psycopg 3.3.10, SQLAlchemy 2.1.10, ruff 0.17.7, reportlab 5.1.3. Dependabot now groups all pip updates into one PR and ignores Python minor/major image bumps; PR 38 (python 3.13 -> 3.15) was declined because the project, its docs and CI target Python 3.13 |
 | 2026-12-18 | Dependency updates (replacing Dependabot PRs 32-38): gunicorn 26.2.0 -> 27.0.1 (image built and booted with the Dockerfile flags, `/healthz` 200), psycopg 3.3.8 -> 3.3.9, SQLAlchemy 2.1.8 -> 2.1.9, ruff 0.17.4 -> 0.17.5, new `python:3.13-slim` base-image digest; the two PRs for `aws-actions/configure-aws-credentials` and `docker/login-action` were closed because those actions no longer exist in CI |
 | 2026-12-18 | `Uninstall-Clinic-PC.bat` no longer asks whether to stop the containers: it always runs `docker compose down` (the only prompt left is the administrator permission) |
 | 2026-12-18 | Added `Uninstall-Clinic-PC.bat` / `scripts/uninstall-clinic-pc.ps1` to revert the clinic-PC set-up (task, firewall rule, containers, power settings); the set-up now records the original sleep timeouts in `clinic-pc-original-settings.json` so they can be restored exactly |

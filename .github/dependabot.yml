@@ -4,9 +4,17 @@ updates:
     directory: "/"
     schedule: {interval: weekly}
     open-pull-requests-limit: 5
+    groups:
+      # One pull request per week for all Python packages instead of one per package.
+      python-packages:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule: {interval: weekly}
   - package-ecosystem: docker
     directory: "/"
     schedule: {interval: weekly}
+    ignore:
+      # Stay on Python 3.13: only newer builds (digests) of python:3.13-slim, never a new Python version.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
