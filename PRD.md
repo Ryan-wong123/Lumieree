@@ -230,6 +230,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 | 2026-12-17 | Removed all AWS deployment material (deploy scripts, AWS overlay, CD pipeline, ZAP workflow): no cloud deployment, no automatic deploy, AUD-4 (failed-login e-mail alert) removed, roadmap items GuardDuty / purchased domain dropped; the clinic PC on its own Wi-Fi is the primary target |
 | 2026-12-17 | Removed `docs/deployment.md` (AWS runbook) and `docs/local-network.md`, and every reference to them; the clinic-PC setup and restore steps now live only in the README |
 | 2026-12-17 | README rewritten with the full clinic-PC, developer and no-Docker setup |
+| 2026-12-18 | §5/§6: second routine dependency update (psycopg, SQLAlchemy, ruff, reportlab patch releases); Python stays on 3.13; no requirement change |
 | 2026-12-18 | §5/§6: routine dependency updates (gunicorn 27, psycopg 3.3.9, SQLAlchemy 2.1.9, ruff 0.17.5, Python base image); no requirement change |
 | 2026-12-18 | §6: own-Wi-Fi option: one-click uninstall script that stops Lumieree starting automatically and restores the PC's settings, without deleting data |
 | 2026-12-18 | §6: own-Wi-Fi option: no automatic-sign-in option and no BIOS step (someone signs in each morning); the set-up uses the `.env` shipped in the project folder |
