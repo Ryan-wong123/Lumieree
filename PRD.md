@@ -109,6 +109,7 @@ only to the account that created them. Deleting an account deletes all of its da
 | VIS-3 | Confirming a visit that has medicines creates a front-desk queue item |
 | VIS-4 | Medicine autocomplete shows live stock (out-of-stock items last); running totals for medicines, services and grand total |
 | VIS-6 | A visit has a Consultation Fee input (between the other-charges subtotal and the grand total); the grand total updates live as it is typed and the fee is stored with the visit |
+| VIS-7 | Each past visit has an Edit button that loads it into the visit form; saving updates that visit in place (no new visit). A still-waiting front-desk queue item for the visit is updated with the new medicines (kept even if none remain, since it is also used for the receipt; created if the visit had none); a completed one is left untouched. A Delete button (with confirmation) removes the visit: its waiting front-desk entry is removed too, a completed one stays with all its data (including charges on the receipt). The past-visits table wraps long text vertically and lists medicines and services as bullets Services and other charges reload into their own sections |
 | VIS-5 | Past visits are listed oldest → newest and can be filtered by date range |
 
 ### 4.4 Front desk and receipts (Implemented)
@@ -226,6 +227,9 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | VIS-7: deleting a visit removes its waiting queue entry but keeps completed ones (with charges); past-visits table wraps long text and bullets medicines/services |
+| 2026-12-18 | VIS-7: delete button on past visits; waiting queue entries are no longer deleted when all medicines are removed |
+| 2026-12-18 | VIS-7: edit past visits; waiting queue items follow the edit, completed ones do not; other charges reload into their own section |
 | 2026-12-18 | VIS-6, FD-7: Consultation Fee on visits and receipts |
 | 2026-12-18 | APPT: appointment table is back to the calendar's width with no scrolling (supersedes the wider-table entries below); name, contact and time-slot cells are auto-growing text areas that get taller when the text is longer than the cell, and Enter does not add a line break; no requirement change |
 | 2026-12-18 | APPT: new (unsaved) rows on the appointment page get a cancel button that removes the row from the form; rows are renumbered after any removal so later rows are still saved; no requirement change |

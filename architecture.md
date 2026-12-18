@@ -119,8 +119,9 @@ All routes except those marked *public* require a logged-in, active account. `PO
 | `/patients/add` | GET, POST | user | Create patient |
 | `/patients/edit/<int:patient_id>` | GET, POST | user | Edit patient (whitelisted fields) |
 | `/patients/delete/<int:patient_id>` | POST | user | Erase patient and their visits (audited) |
+| `/patients/<int:patient_id>/visits/<int:visit_id>/delete` | POST | user | Delete one past visit (audited `visit.delete`); its waiting queue entry is deleted, a completed one is kept with a snapshot of the visit's charges |
 | `/patients/<int:patient_id>/export.json` | GET | user | Download everything held about one patient (record + visits) as JSON (audited) |
-| `/patients/<int:patient_id>/visits` | GET, POST | user | Visit history (view is audited); save draft / confirm visit |
+| `/patients/<int:patient_id>/visits` | GET, POST | user | Visit history (view is audited); save draft / confirm visit; `?edit=<id>` / `visit_id` edits a confirmed past visit |
 | `/inventory` | GET | user | List / search medicines |
 | `/inventory/add` | GET, POST | user | Create medicine |
 | `/inventory/edit/<int:medicine_id>` | GET, POST | user | Edit medicine |
@@ -176,7 +177,7 @@ erDiagram
 | `patients` | `owner_id`, `name`, `nric`, `dob`, `gender`, `contact`, `email`, `address`, `conditions` (JSONB: condition → Yes/No), `taking_western_medicine`, `western_medicine_duration`, `other_conditions`, `drug_allergies`, `last_visit_at`; index `(owner_id, name)`, `(owner_id, nric)` |
 | `visits` | `owner_id`, `patient_id` (CASCADE), `date`, `condition`, `notes`, `discharge_advice`, `status` ∈ {`draft`,`confirmed`}, `prescribed_meds` (JSONB snapshot), `services` (JSONB snapshot of name + amount), `consultation_fee` (Numeric(10,2), default 0, set from the visit form), `created_at`; index `(owner_id, date)` |
 | `medicines` | `owner_id`, `sku_id` (unique per owner), `name`, `english_name`, `company`, `type` (`pills`/`grams`/`bottle`/legacy values), `barcode`, `price` NUMERIC(10,2) ≥ 0, `stock` ≥ 0, `expiry_date`; one row per batch |
-| `front_desk_queue` | `owner_id`, `patient_id` and `visit_id` (SET NULL), `items` (JSONB snapshot), `status` ∈ {`waiting`,`completed`}, `stock_deducted`, `created_at` |
+| `front_desk_queue` | `owner_id`, `patient_id` and `visit_id` (SET NULL), `items` (JSONB snapshot), `status` ∈ {`waiting`,`completed`}, `stock_deducted`, `visit_snapshot` (JSONB, nullable: services + consultation fee copied when the visit of a completed entry is deleted), `created_at` |
 | `appointments` | `owner_id`, `date`, `patient_name`, `contact`, `slots` (JSONB hour → text, hours 10–20); index `(owner_id, date)` |
 
 Rules:
@@ -304,6 +305,9 @@ endpoint or tracing yet (PRD §10).
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | §6: `front_desk_queue.visit_snapshot` (migration `0004_queue_snapshot`); deleting a visit deletes its waiting queue entry and snapshots charges onto a completed one so its receipt is unchanged; past-visits table uses fixed column widths, wrapped text and bulleted medicine/service lists |
+| 2026-12-18 | New route `/patients/<id>/visits/<visit_id>/delete`; waiting queue entry is kept (empty items) when an edit removes all medicines |
+| 2026-12-18 | `/patients/<id>/visits` accepts `?edit=<visit_id>` (GET, loads a confirmed visit into the form) and a hidden `visit_id` on POST (updates that visit in place, audited as `visit.update`; its waiting queue item is synced and kept even when no medicines remain, a completed one is not touched); both scoped to owner and patient. Other charges post as `other_name`/`other_amount` and are stored in `services` with `"other": true` |
 | 2026-12-18 | §6: `visits.consultation_fee` column (migration `0003_consultation_fee`); the visit form posts `consultation_fee`, the receipt page and PDF list it as a selectable "Consultation Fee" line |
 | 2026-12-18 | CSV import header matching (`inventory._get`) also compares the part before `/`, so bilingual headers like `name/名字` are accepted |
 | 2026-12-17 | Removed the Redis option: `redis` dependency, `tests/test_ratelimit_redis.py`, the CI Redis service and `TEST_REDIS_URL`, the Dependabot redis rule and the `RATELIMIT_STORAGE_URI` environment variable (the limiter is fixed to in-memory storage; with 3 gunicorn workers the effective login limit is per worker, accepted for a single clinic) |
