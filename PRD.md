@@ -4,7 +4,7 @@
 > user-visible behaviour, roles, permissions, or data handling must update this file in the same change set
 > (see `AGENTS.md`). Technical design lives in [`architecture.md`](architecture.md).
 
-Status: Implemented = in the code today · Planned = not built yet · Last reviewed: 2026-12-17
+Status: Implemented = in the code today · Planned = not built yet · Last reviewed: 2026-12-18
 
 ## 1. Overview
 
@@ -128,7 +128,7 @@ only to the account that created them. Deleting an account deletes all of its da
 | INV-1 | A medicine record is one batch: name (Chinese), English name, company, type (pills / grams / bottle), price, stock, expiry date, optional barcode, generated SKU |
 | INV-2 | Inventory page groups batches by medicine name; search by name, English name or barcode |
 | INV-3 | Add, edit, delete; set stock; adjust by barcode (scan with the camera or type) |
-| INV-4 | CSV import (≤ 2 MB, ≤ 5000 rows; headers matched case-insensitively): creates or updates batches by SKU or by name + company + type + expiry |
+| INV-4 | CSV import (≤ 2 MB, ≤ 5000 rows; headers matched case-insensitively; a bilingual header such as `name/名字` counts as `name`): creates or updates batches by SKU or by name + company + type + expiry |
 | INV-5 | Invalid numbers, negative prices/stock and bad dates are rejected with a message (never a server error) |
 
 ### 4.6 Appointments (Implemented)
@@ -224,6 +224,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | INV-4: CSV import accepts bilingual headers (`name/名字`, `selling price/卖价格`, …); only the part before `/` is matched |
 | 2026-12-17 | Removed the Redis option for rate limiting (in-memory only; no requirement change) |
 | 2026-12-17 | §6: CI reduced to tests and scans; the container image is no longer published to GHCR |
 | 2026-12-17 | Removed Kubernetes (manifests and tests): Docker Compose on one PC is the only deployment; availability and scalability requirements reworded accordingly |

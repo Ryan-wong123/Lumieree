@@ -216,9 +216,12 @@ def _canon(value) -> str:
 
 
 def _get(row: dict, *keys: str):
+    """Return the cell whose header matches one of ``keys``; a bilingual header like ``name/名字`` matches ``name``."""
     wanted = {_canon(k) for k in keys}
     for key, value in row.items():
-        if _canon(key) in wanted:
+        if key is None:
+            continue
+        if _canon(key) in wanted or _canon(key.split("/", 1)[0]) in wanted:
             return value
     return None
 
