@@ -105,6 +105,17 @@ def test_receipt_pdf_uses_server_side_prices(users, login_as):
     assert resp.data.startswith(b"%PDF")
 
 
+def test_medical_history_radios_are_optional(users, login_as):
+    a, *_ = _clinic(users, login_as)
+    html = a.get("/patients/add").get_data(as_text=True)
+    radios = [line for line in html.splitlines() if 'type="radio"' in line]
+    assert radios and not any("required" in line for line in radios)
+    resp = a.post("/patients/add", {"name": "No History", "nric": "S1234567D"}, follow_redirects=True)
+    assert resp.status_code == 200
+    patient = db.session.execute(db.select(Patient).where(Patient.name == "No History")).scalar_one()
+    assert patient.taking_western_medicine is None
+
+
 def test_csv_import_and_formula_injection_guard(users, login_as):
     a, patient, med = _clinic(users, login_as)
     csv_bytes = "name,english name,company,type,expiry date,price,quantity\n=cmd|' /C calc'!A0,Evil,Co,pills,31/12/2030,1.5,3\n,skipped,,,,,\n"
