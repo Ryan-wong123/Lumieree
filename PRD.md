@@ -84,7 +84,7 @@ only to the account that created them. Deleting an account deletes all of its da
 | ID | Requirement |
 | --- | --- |
 | PAT-1 | Create / edit / delete patients: name (required), NRIC/ID, date of birth, gender, contact, e-mail, address |
-| PAT-2 | Medical history: yes/no for diabetes, hypertension, heart disease, asthma, stroke, kidney disease, high cholesterol; taking western medicine (+ duration); other conditions; drug allergies |
+| PAT-2 | Medical history: yes/no for diabetes, hypertension, heart disease, asthma, stroke, kidney disease, high cholesterol; taking western medicine (+ duration); other conditions; drug allergies. Every yes/no answer is optional (left blank = not recorded); only the western-medicine duration is required when "Yes" is chosen |
 | PAT-3 | Search by name, contact or NRIC (case-insensitive; wildcard characters are treated literally) |
 | PAT-4 | The list shows each patient's confirmed-visit count |
 | PAT-5 | Deleting a patient deletes their visits; queue history is kept and shown as "Unknown (Deleted)" |
@@ -224,6 +224,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | PAT-2: the medical-history yes/no radios on the add and edit patient pages are optional (no HTML `required`; the edit page no longer pre-selects "No" for western medicine) |
 | 2026-12-18 | INV-4: CSV import accepts bilingual headers (`name/名字`, `selling price/卖价格`, …); only the part before `/` is matched |
 | 2026-12-17 | Removed the Redis option for rate limiting (in-memory only; no requirement change) |
 | 2026-12-17 | §6: CI reduced to tests and scans; the container image is no longer published to GHCR |
