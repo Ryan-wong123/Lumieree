@@ -108,6 +108,7 @@ only to the account that created them. Deleting an account deletes all of its da
 | VIS-2 | **Save draft** keeps one draft per patient, replacing any earlier one, and pre-fills the form next time; **Confirm** stores the visit and removes the draft |
 | VIS-3 | Confirming a visit that has medicines creates a front-desk queue item |
 | VIS-4 | Medicine autocomplete shows live stock (out-of-stock items last); running totals for medicines, services and grand total |
+| VIS-6 | A visit has a Consultation Fee input (between the other-charges subtotal and the grand total); the grand total updates live as it is typed and the fee is stored with the visit |
 | VIS-5 | Past visits are listed oldest → newest and can be filtered by date range |
 
 ### 4.4 Front desk and receipts (Implemented)
@@ -118,6 +119,7 @@ only to the account that created them. Deleting an account deletes all of its da
 | FD-2 | Completing an item deducts stock for each line (by medicine id, falling back to name), never below zero, and **only once** even if clicked repeatedly |
 | FD-3 | Voiding a completed item restores the deducted stock and returns it to waiting |
 | FD-4 | Receipt page lists medicines (priced from the current inventory price) and the visit's services with checkboxes |
+| FD-7 | The visit's Consultation Fee appears on the receipt page as a selectable line (included in the total) and on the PDF as "Consultation Fee" |
 | FD-5 | The PDF receipt is built on the server from stored data; the browser only chooses which lines to include. A single custom line + total may be entered when nothing is selected |
 | FD-6 | PDF header (clinic name in Chinese and English, registration number, address) comes from configuration |
 
@@ -224,6 +226,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | VIS-6, FD-7: Consultation Fee on visits and receipts |
 | 2026-12-18 | APPT: appointment table is back to the calendar's width with no scrolling (supersedes the wider-table entries below); name, contact and time-slot cells are auto-growing text areas that get taller when the text is longer than the cell, and Enter does not add a line break; no requirement change |
 | 2026-12-18 | APPT: new (unsaved) rows on the appointment page get a cancel button that removes the row from the form; rows are renumbered after any removal so later rows are still saved; no requirement change |
 | 2026-12-18 | APPT: appointment table inputs have a minimum width (160 px name/contact, 110 px time slots) and the table extends beyond the calendar column to almost the full window width, with no inner scrollbar; no requirement change |

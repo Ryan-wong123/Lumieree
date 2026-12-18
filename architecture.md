@@ -174,7 +174,7 @@ erDiagram
 | `users` | `username` (unique, lower-case), `email` (unique, optional), `password_hash` (scrypt), `role` ∈ {`staff`,`admin`,`super_admin`}, `active`, `must_change_password`, `session_version`, `created_by_id`, `last_login_at`, `totp_secret`, `mfa_enabled`, `mfa_last_step` (blocks code re-use), `mfa_backup_codes` (JSONB list of SHA-256 hashes) |
 | `audit_log` | Append-only: `created_at`, `actor_id` and `owner_id` (both SET NULL on user delete), `actor_username`, `action` (e.g. `auth.login`, `patient.view`, `patient.export`), `target_type`, `target_id`, `detail`, `ip`; indexes `(owner_id, created_at)`, `created_at`, `action`. The app never updates or deletes rows |
 | `patients` | `owner_id`, `name`, `nric`, `dob`, `gender`, `contact`, `email`, `address`, `conditions` (JSONB: condition → Yes/No), `taking_western_medicine`, `western_medicine_duration`, `other_conditions`, `drug_allergies`, `last_visit_at`; index `(owner_id, name)`, `(owner_id, nric)` |
-| `visits` | `owner_id`, `patient_id` (CASCADE), `date`, `condition`, `notes`, `discharge_advice`, `status` ∈ {`draft`,`confirmed`}, `prescribed_meds` (JSONB snapshot), `services` (JSONB snapshot of name + amount), `created_at`; index `(owner_id, date)` |
+| `visits` | `owner_id`, `patient_id` (CASCADE), `date`, `condition`, `notes`, `discharge_advice`, `status` ∈ {`draft`,`confirmed`}, `prescribed_meds` (JSONB snapshot), `services` (JSONB snapshot of name + amount), `consultation_fee` (Numeric(10,2), default 0, set from the visit form), `created_at`; index `(owner_id, date)` |
 | `medicines` | `owner_id`, `sku_id` (unique per owner), `name`, `english_name`, `company`, `type` (`pills`/`grams`/`bottle`/legacy values), `barcode`, `price` NUMERIC(10,2) ≥ 0, `stock` ≥ 0, `expiry_date`; one row per batch |
 | `front_desk_queue` | `owner_id`, `patient_id` and `visit_id` (SET NULL), `items` (JSONB snapshot), `status` ∈ {`waiting`,`completed`}, `stock_deducted`, `created_at` |
 | `appointments` | `owner_id`, `date`, `patient_name`, `contact`, `slots` (JSONB hour → text, hours 10–20); index `(owner_id, date)` |
@@ -304,6 +304,7 @@ endpoint or tracing yet (PRD §10).
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | §6: `visits.consultation_fee` column (migration `0003_consultation_fee`); the visit form posts `consultation_fee`, the receipt page and PDF list it as a selectable "Consultation Fee" line |
 | 2026-12-18 | CSV import header matching (`inventory._get`) also compares the part before `/`, so bilingual headers like `name/名字` are accepted |
 | 2026-12-17 | Removed the Redis option: `redis` dependency, `tests/test_ratelimit_redis.py`, the CI Redis service and `TEST_REDIS_URL`, the Dependabot redis rule and the `RATELIMIT_STORAGE_URI` environment variable (the limiter is fixed to in-memory storage; with 3 gunicorn workers the effective login limit is per worker, accepted for a single clinic) |
 | 2026-12-17 | CI stripped back to tests and scans: the image job still builds and Trivy-scans the image but no longer logs in to or pushes to GHCR (no `packages: write`, no image tags); nothing is published or deployed |

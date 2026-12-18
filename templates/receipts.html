@@ -6,6 +6,7 @@
 <form id="servicesForm" method="POST" action="/generate_receipt_pdf">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="queue_id" value="{{ queue_data.id }}">
+  <input type="hidden" name="use_consultation_fee" id="useConsultationFeeField" value="{{ '1' if consultation_fee else '0' }}">
   <input type="hidden" name="use_meds_master" id="useMedsMasterField" value="{{ '1' if items else '0' }}">
 
   <!-- Prescribed Medicines Section -->
@@ -87,11 +88,22 @@
         <td>{{ s_name }}</td>
         <td>${{ '%.2f' % s_amt }}</td>
       </tr>
-      {% else %}
+      {% endfor %}
+      {% if not services and not consultation_fee %}
       <tr>
         <td colspan="3" class="text-muted">—</td>
       </tr>
-      {% endfor %}
+      {% endif %}
+      {% if consultation_fee %}
+      {% set services_total.value = services_total.value + consultation_fee %}
+      <tr>
+        <td class="text-center">
+          <input type="checkbox" name="use_consultation" id="useConsultation" checked>
+        </td>
+        <td>{{ t('consultation_fee') }}</td>
+        <td>${{ '%.2f' % consultation_fee }}</td>
+      </tr>
+      {% endif %}
     </tbody>
     <tfoot>
       <tr>
@@ -212,6 +224,12 @@
         syncMedicineSelectionState();
         recalcTotals();
       });
+    }
+
+    const feeCb = document.getElementById('useConsultation');
+    const feeField = document.getElementById('useConsultationFeeField');
+    if (feeCb && feeField) {
+      feeCb.addEventListener('change', () => { feeField.value = feeCb.checked ? '1' : '0'; });
     }
 
     document.querySelectorAll('input[type="checkbox"][name^="use_"]').forEach(cb => {

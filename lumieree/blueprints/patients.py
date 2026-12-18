@@ -246,6 +246,7 @@ def patient_visits(patient_id: int):
             status=status,
             prescribed_meds=meds,
             services=services,
+            consultation_fee=max(to_decimal(request.form.get("consultation_fee"), Decimal("0")), Decimal("0")),
         )
         db.session.add(visit)
         db.session.flush()

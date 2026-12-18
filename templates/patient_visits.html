@@ -135,6 +135,13 @@
         <strong>Subtotal (Other Charges): $<span id="other-services-total">0.00</span></strong>
       </div>
 
+      <div class="col-md-12 d-flex justify-content-end align-items-center gap-2 mt-2">
+        <label class="form-label mb-0" for="consultation-fee"><strong>{{ t('consultation_fee') }}: $</strong></label>
+        <input id="consultation-fee" name="consultation_fee" type="number" step="0.01" min="0"
+               class="form-control" style="width: 140px;"
+               value="{{ '%.2f' % (draft.consultation_fee if draft else 0) }}">
+      </div>
+
       <div class="col-md-12 text-end mt-3">
         <h5>{{ t('grand_total') }}: $<span id="grand-total">0.00</span></h5>
       </div>
@@ -229,6 +236,7 @@
   const addOtherServiceBtn = document.getElementById('add-other-service-row');
   const otherServicesTotalEl = document.getElementById('other-services-total');
   const grandTotalEl = document.getElementById('grand-total');
+  const consultationFeeEl = document.getElementById('consultation-fee');
   let MED_INVENTORY = [];
 
   {% if draft and draft.prescribed_meds %}
@@ -390,8 +398,13 @@
     if (medsTotalEl) medsTotalEl.textContent = medTotal.toFixed(2);
     if (servicesTotalEl) servicesTotalEl.textContent = servicesSubtotal.toFixed(2);
     if (otherServicesTotalEl) otherServicesTotalEl.textContent = otherSubtotal.toFixed(2);
-    if (grandTotalEl) grandTotalEl.textContent = (medTotal + servicesSubtotal + otherSubtotal).toFixed(2);
+    if (grandTotalEl) {
+      const consultationFee = Math.max(consultationFeeEl ? parseFloat(consultationFeeEl.value) || 0 : 0, 0);
+      grandTotalEl.textContent = (medTotal + servicesSubtotal + otherSubtotal + consultationFee).toFixed(2);
+    }
   }
+
+  if (consultationFeeEl) consultationFeeEl.addEventListener('input', recalcTotals);
 
   function addOtherServiceRow(prefill = null) {
     const first = otherServicesTbody.querySelector('tr.other-service-row');
