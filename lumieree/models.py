@@ -236,6 +236,9 @@ class Visit(OwnedMixin, db.Model):
     prescribed_meds: Mapped[list] = mapped_column(JSONType, default=list, nullable=False)
     # [{"name": "Acupuncture", "amount": 60.0}]
     services: Mapped[list] = mapped_column(JSONType, default=list, nullable=False)
+    consultation_fee: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), default=Decimal("0"), server_default="0", nullable=False
+    )
     created_at: Mapped[dt.datetime] = mapped_column(default=utcnow, nullable=False)
 
     patient: Mapped[Patient] = relationship(back_populates="visits")
@@ -256,6 +259,7 @@ class Visit(OwnedMixin, db.Model):
             "status": self.status,
             "prescribed_meds": self.prescribed_meds or [],
             "services": self.services or [],
+            "consultation_fee": float(self.consultation_fee or 0),
             "created_at": _iso(self.created_at),
         }
 
@@ -273,6 +277,8 @@ class QueueItem(OwnedMixin, db.Model):
     status: Mapped[str] = mapped_column(String(12), default="waiting", nullable=False)
     # True once stock has been deducted, so completing twice never deducts twice.
     stock_deducted: Mapped[bool] = mapped_column(default=False, nullable=False)
+    # {"services": [...], "consultation_fee": 0.0}; copied here when the visit of a completed entry is deleted
+    visit_snapshot: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(default=utcnow, nullable=False)
 
     patient: Mapped[Patient | None] = relationship()

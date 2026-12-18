@@ -41,7 +41,7 @@
     <div class="col">
         <div class="card">
             <div class="card-body text-center">
-                <h6>{{ t('visits_today') }}</h6>
+                <h6>{{ t('visits_in_period') }}</h6>
                 <p class="fs-3">{{ daily_visits }}</p>
             </div>
         </div>
@@ -84,7 +84,13 @@
 {% endif %}
 
 <!-- 🧑‍⚕️ Visits Today -->
-<h5 class="mt-4">🧑‍⚕️ {{ t('visits_today') }}</h5>
+<div class="d-flex justify-content-between align-items-center mt-4">
+    <h5 class="mb-0">🧑‍⚕️ {{ t('visits_in_period') }} <small class="text-muted">({{ filter_start }} – {{ filter_end }})</small></h5>
+    {% if today_visits|length > 5 %}
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-toggle-rows="visits"
+            data-more="{{ t('view_all') }} ({{ today_visits|length }})" data-less="{{ t('show_less') }}">{{ t('view_all') }} ({{ today_visits|length }})</button>
+    {% endif %}
+</div>
 {% if today_visits %}
 <table class="table table-sm table-hover">
     <thead class="table-light">
@@ -96,7 +102,7 @@
     </thead>
     <tbody>
         {% for v in today_visits %}
-        <tr>
+        <tr{% if loop.index > 5 %} class="d-none" data-row-group="visits"{% endif %}>
             <td>{{ v.patient }}</td>
             <td>{{ v.condition }}</td>
             <td>{{ v.date }}</td>
@@ -105,11 +111,17 @@
     </tbody>
 </table>
 {% else %}
-<p class="text-muted">{{ t('no_visits_today') }}</p>
+<p class="text-muted">{{ t('no_visits_in_period') }}</p>
 {% endif %}
 
 <!-- ✅ Completed Orders -->
-<h5 class="mt-4">🧞 {{ t('recent_completed_orders') }}</h5>
+<div class="d-flex justify-content-between align-items-center mt-4">
+    <h5 class="mb-0">🧞 {{ t('completed_orders') }} <small class="text-muted">({{ filter_start }} – {{ filter_end }})</small></h5>
+    {% if recent_completed|length > 5 %}
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-toggle-rows="orders"
+            data-more="{{ t('view_all') }} ({{ recent_completed|length }})" data-less="{{ t('show_less') }}">{{ t('view_all') }} ({{ recent_completed|length }})</button>
+    {% endif %}
+</div>
 {% if recent_completed %}
 <table class="table table-sm table-bordered">
     <thead class="table-light">
@@ -122,7 +134,7 @@
     </thead>
     <tbody>
         {% for q in recent_completed %}
-        <tr>
+        <tr{% if loop.index > 5 %} class="d-none" data-row-group="orders"{% endif %}>
             <td>{{ q.patient_name }}</td>
             <td><span class="badge bg-success">{{ t(q.status) }}</span></td>
             <td>
@@ -145,5 +157,16 @@
     <a href="/admin/export/visits.csv" class="btn btn-outline-primary btn-sm">⬇ {{ t('export_visits_csv') }}</a>
     <a href="/admin/export/queue.csv" class="btn btn-outline-secondary btn-sm">⬇ {{ t('export_prescriptions_csv') }}</a>
 </div> -->
+
+<script nonce="{{ csp_nonce }}">
+  document.querySelectorAll('[data-toggle-rows]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const rows = document.querySelectorAll('[data-row-group="' + btn.dataset.toggleRows + '"]');
+      const open = rows.length && !rows[0].classList.contains('d-none');
+      rows.forEach(row => row.classList.toggle('d-none', open));
+      btn.textContent = open ? btn.dataset.more : btn.dataset.less;
+    });
+  });
+</script>
 
 {% endblock %}

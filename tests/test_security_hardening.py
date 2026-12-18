@@ -90,18 +90,15 @@ def test_patient_access_is_audited(app, users, login_as):
     )
 
 
-def test_audit_page_is_scoped_to_the_clinic_and_hidden_from_staff(app, users, login_as):
+def test_audit_page_is_super_admin_only(app, users, login_as):
     a_browser = login_as("a")
     patient_a = make_patient(users["a"])
     a_browser.get(f"/patients/{patient_a.id}/visits")
-    b_browser = login_as("b")
 
-    a_html = a_browser.get("/admin/audit").get_data(as_text=True)
-    b_html = b_browser.get("/admin/audit").get_data(as_text=True)
-    assert "patient.view" in a_html and "clinic-a" in a_html
-    assert "patient.view" not in b_html and "clinic-a" not in b_html  # tenant isolation
-    assert "patient.view" in login_as("root").get("/admin/audit").get_data(as_text=True)  # super admin sees all
+    assert a_browser.get("/admin/audit").status_code == 403
     assert login_as("staff").get("/admin/audit").status_code == 403
+    html = login_as("root").get("/admin/audit").get_data(as_text=True)
+    assert "patient.view" in html and "clinic-a" in html  # the super admin sees every clinic
 
 
 def test_audit_trail_survives_deleting_the_user(app, users, login_as):
@@ -258,16 +255,13 @@ def test_templates_have_no_inline_handlers_and_cdn_assets_use_sri():
 
 
 # --------------------------------------------------------- patient export and erasure
-def test_patient_export_contains_record_and_visits_and_is_audited(app, users, login_as):
+def test_patient_export_is_a_pdf_and_is_audited(app, users, login_as):
     patient = make_patient(users["a"], name="Alice Tan")
     browser = login_as("a")
-    resp = browser.get(f"/patients/{patient.id}/export.json")
+    resp = browser.get(f"/patients/{patient.id}/export.pdf")
     assert resp.status_code == 200
-    assert resp.mimetype == "application/json"
-    assert f"patient-{patient.id}.json" in resp.headers["Content-Disposition"]
-    data = resp.get_json()
-    assert data["patient"]["name"] == "Alice Tan" and data["patient"]["nric"] == "S1234567D"
-    assert len(data["visits"]) == 1 and data["visits"][0]["condition"] == "cough"
+    assert resp.mimetype == "application/pdf" and resp.data.startswith(b"%PDF")
+    assert "Alice Tan.pdf" in resp.headers["Content-Disposition"]
     assert "patient.export" in actions()
 
 
@@ -275,7 +269,7 @@ def test_patient_export_and_erasure_respect_tenant_isolation(app, users, login_a
     patient = make_patient(users["a"], name="Alice Tan")
     other = login_as("b")
 
-    resp = other.get(f"/patients/{patient.id}/export.json")
+    resp = other.get(f"/patients/{patient.id}/export.pdf")
     assert resp.status_code == 302 and "Alice" not in resp.get_data(as_text=True)
     assert "patient.export" not in actions()
 

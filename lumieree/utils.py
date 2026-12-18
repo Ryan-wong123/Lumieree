@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
@@ -69,8 +69,26 @@ def parse_date(value) -> date | None:
     return None
 
 
+# The clinic works in Singapore time (UTC+8, no daylight saving). Timestamps are stored in UTC; every date boundary
+# ("today", report periods) and every displayed time uses SGT.
+SGT = timezone(timedelta(hours=8), "SGT")
+
+
+def now_sgt() -> datetime:
+    return datetime.now(SGT)
+
+
 def today() -> date:
-    return datetime.now().date()
+    return now_sgt().date()
+
+
+def to_sgt(value: datetime | None) -> datetime | None:
+    """Convert a stored timestamp to Singapore time (naive values, e.g. from SQLite, are taken as UTC)."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(SGT)
 
 
 _CSV_DANGEROUS = ("=", "+", "-", "@", "\t", "\r")

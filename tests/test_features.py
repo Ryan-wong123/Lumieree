@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from lumieree.extensions import db
 from lumieree.models import Appointment, Medicine, Patient, QueueItem, Visit
+from lumieree.utils import now_sgt
 
 
 def _clinic(users, login_as):
@@ -105,6 +106,17 @@ def test_receipt_pdf_uses_server_side_prices(users, login_as):
     assert resp.data.startswith(b"%PDF")
 
 
+def test_medical_history_radios_are_optional(users, login_as):
+    a, *_ = _clinic(users, login_as)
+    html = a.get("/patients/add").get_data(as_text=True)
+    radios = [line for line in html.splitlines() if 'type="radio"' in line]
+    assert radios and not any("required" in line for line in radios)
+    resp = a.post("/patients/add", {"name": "No History", "nric": "S1234567D"}, follow_redirects=True)
+    assert resp.status_code == 200
+    patient = db.session.execute(db.select(Patient).where(Patient.name == "No History")).scalar_one()
+    assert patient.taking_western_medicine is None
+
+
 def test_csv_import_and_formula_injection_guard(users, login_as):
     a, patient, med = _clinic(users, login_as)
     csv_bytes = "name,english name,company,type,expiry date,price,quantity\n=cmd|' /C calc'!A0,Evil,Co,pills,31/12/2030,1.5,3\n,skipped,,,,,\n"
@@ -119,6 +131,23 @@ def test_csv_import_and_formula_injection_guard(users, login_as):
     assert evil.expiry_date == datetime.date(2030, 12, 31)
     export = a.get("/admin/export/queue.csv").get_data(as_text=True)
     assert "=cmd" not in export.replace("'=cmd", "")  # nothing starts with a raw formula char
+
+
+def test_csv_import_accepts_bilingual_headers(users, login_as):
+    a, *_ = _clinic(users, login_as)
+    csv_bytes = (
+        "sku_id,name/名字,selling price/卖价格,quantity/数量,expiry_date/有效期,company/公司,type/类型,english_name\n"
+        "TCM-9001,白术,2.5,7,,,,Atractylodes macrocephala root\n"
+    )
+    resp = a.post(
+        "/inventory/import_csv",
+        {"csv_file": (io.BytesIO(csv_bytes.encode()), "tcm.csv")},
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert "Added: 1" in resp.get_data(as_text=True)
+    med = db.session.execute(db.select(Medicine).where(Medicine.sku_id == "TCM-9001")).scalar_one()
+    assert (med.name, med.stock, str(med.price)) == ("白术", 7, "2.50")
 
 
 def test_csv_export_neutralises_formulas(users, login_as):
@@ -249,3 +278,47 @@ def test_404_page(login_as):
     a = login_as("a")
     resp = a.get("/does-not-exist")
     assert resp.status_code == 404 and "404" in resp.get_data(as_text=True)
+
+
+def test_consultation_fee_saved_and_shown_on_receipt(users, login_as):
+    a, patient, med = _clinic(users, login_as)
+    a.post(
+        f"/patients/{patient.id}/visits",
+        {
+            "action": "confirm",
+            "date": datetime.date.today().isoformat(),
+            "med_name": "Ginseng",
+            "med_quantity": "1",
+            "consultation_fee": "25.50",
+        },
+    )
+    visit = db.session.execute(db.select(Visit).where(Visit.patient_id == patient.id)).scalar_one()
+    assert float(visit.consultation_fee) == 25.5
+    queue = db.session.execute(db.select(QueueItem).where(QueueItem.visit_id == visit.id)).scalar_one()
+    page = a.get(f"/receipt/queue/{queue.id}").get_data(as_text=True)
+    assert "$25.50" in page
+    resp = a.post("/generate_receipt_pdf", {"queue_id": queue.id, "use_consultation_fee": "1"})
+    assert resp.status_code == 200 and resp.mimetype == "application/pdf"
+
+
+def test_dashboard_lists_all_completed_orders_in_the_period(users, login_as):
+    a, patient, med = _clinic(users, login_as)
+    for _ in range(7):
+        db.session.add(QueueItem(owner_id=users["a"].id, patient_id=patient.id, items=[], status="completed"))
+    db.session.commit()
+    today = now_sgt().date().isoformat()
+    html = a.get(f"/admin/dashboard?start_date={today}&end_date={today}").get_data(as_text=True)
+    assert html.count('class="badge bg-success"') == 7  # all of them are in the page
+    assert html.count('data-row-group="orders"') == 2  # only the latest 5 are visible, the rest sit behind the button
+    assert "View all (7)" in html
+    old = a.get("/admin/dashboard?start_date=2000-01-01&end_date=2000-01-02").get_data(as_text=True)
+    assert 'class="badge bg-success"' not in old
+
+
+def test_times_are_singapore_time():
+    from lumieree.utils import to_sgt
+
+    utc_evening = datetime.datetime(2026, 12, 18, 20, 30, tzinfo=datetime.UTC)
+    assert to_sgt(utc_evening).strftime("%Y-%m-%d %H:%M") == "2026-12-19 04:30"
+    assert to_sgt(utc_evening.replace(tzinfo=None)).hour == 4  # naive (SQLite) values are taken as UTC
+    assert now_sgt().utcoffset() == datetime.timedelta(hours=8)
