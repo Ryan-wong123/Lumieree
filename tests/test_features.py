@@ -121,6 +121,23 @@ def test_csv_import_and_formula_injection_guard(users, login_as):
     assert "=cmd" not in export.replace("'=cmd", "")  # nothing starts with a raw formula char
 
 
+def test_csv_import_accepts_bilingual_headers(users, login_as):
+    a, *_ = _clinic(users, login_as)
+    csv_bytes = (
+        "sku_id,name/名字,selling price/卖价格,quantity/数量,expiry_date/有效期,company/公司,type/类型,english_name\n"
+        "TCM-9001,白术,2.5,7,,,,Atractylodes macrocephala root\n"
+    )
+    resp = a.post(
+        "/inventory/import_csv",
+        {"csv_file": (io.BytesIO(csv_bytes.encode()), "tcm.csv")},
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert "Added: 1" in resp.get_data(as_text=True)
+    med = db.session.execute(db.select(Medicine).where(Medicine.sku_id == "TCM-9001")).scalar_one()
+    assert (med.name, med.stock, str(med.price)) == ("白术", 7, "2.50")
+
+
 def test_csv_export_neutralises_formulas(users, login_as):
     a, patient, med = _clinic(users, login_as)
     patient.name = '=HYPERLINK("http://evil")'

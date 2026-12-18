@@ -4,7 +4,7 @@
 > configuration, dependencies, or deployment must update this file in the same change set (see `AGENTS.md`).
 > `tests/test_docs.py` fails if a route, table, or environment variable is missing from the sections below.
 
-Last reviewed: 2026-12-17 · Product requirements: [`PRD.md`](PRD.md)
+Last reviewed: 2026-12-18 · Product requirements: [`PRD.md`](PRD.md)
 
 ## 1. System context
 
@@ -204,7 +204,7 @@ Rules:
 | Data-subject requests | `/patients/<id>/export.json` (access) and `/patients/delete/<id>` (erasure incl. visits), both audited |
 | Mass assignment | Explicit field whitelists per form (`_patient_from_form`, `_medicine_from_form`) |
 | Open redirect | `is_safe_next()` for `next` parameters |
-| CSV / formula injection | `csv_safe()` on exports; import limited to 2 MB / 5000 rows |
+| CSV / formula injection | `csv_safe()` on exports; import limited to 2 MB / 5000 rows; import headers matched case-insensitively, text after a `/` ignored |
 | Price tampering | PDF totals recomputed server-side from the queue item and visit |
 | Double dispensing | Row lock (`SELECT … FOR UPDATE`) plus `stock_deducted` flag; atomic `UPDATE` clamped at zero |
 | Information leakage | Generic error pages, no stack traces, no debug mode, `Cache-Control: no-store` |
@@ -304,6 +304,7 @@ endpoint or tracing yet (PRD §10).
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | CSV import header matching (`inventory._get`) also compares the part before `/`, so bilingual headers like `name/名字` are accepted |
 | 2026-12-17 | Removed the Redis option: `redis` dependency, `tests/test_ratelimit_redis.py`, the CI Redis service and `TEST_REDIS_URL`, the Dependabot redis rule and the `RATELIMIT_STORAGE_URI` environment variable (the limiter is fixed to in-memory storage; with 3 gunicorn workers the effective login limit is per worker, accepted for a single clinic) |
 | 2026-12-17 | CI stripped back to tests and scans: the image job still builds and Trivy-scans the image but no longer logs in to or pushes to GHCR (no `packages: write`, no image tags); nothing is published or deployed |
 | 2026-12-17 | Removed Kubernetes: the whole `k8s/` tree (base, production and in-cluster-postgres overlays, cert-manager issuer), `tests/test_k8s_config.py` and the `k8s/` references in `.gitignore`, `.dockerignore`, the docs-sync trigger list and comments. Docker Compose on one PC is the only deployment; the Redis-backed rate-limit option stays in the application code |
