@@ -104,7 +104,7 @@ only to the account that created them. Deleting an account deletes all of its da
 
 | ID | Requirement |
 | --- | --- |
-| VIS-1 | A visit records date, condition, prescribed medicines (name, quantity, unit), services with prices, notes and discharge advice |
+| VIS-1 | A visit records date, condition, prescribed medicines (name and quantity, entered in separate Pills, Grams and Bottle sections that set the unit), services with prices, notes and discharge advice |
 | VIS-2 | **Save draft** keeps one draft per patient, replacing any earlier one, and pre-fills the form next time; **Confirm** stores the visit and removes the draft |
 | VIS-3 | Confirming a visit that has medicines creates a front-desk queue item |
 | VIS-4 | Medicine autocomplete shows live stock (out-of-stock items last); running totals for medicines, services and grand total |
@@ -227,6 +227,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | VIS-1: prescribed medicines are entered in three sections (pills, grams, bottle) instead of a per-row unit dropdown |
 | 2026-12-18 | VIS-7: deleting a visit removes its waiting queue entry but keeps completed ones (with charges); past-visits table wraps long text and bullets medicines/services |
 | 2026-12-18 | VIS-7: delete button on past visits; waiting queue entries are no longer deleted when all medicines are removed |
 | 2026-12-18 | VIS-7: edit past visits; waiting queue items follow the edit, completed ones do not; other charges reload into their own section |

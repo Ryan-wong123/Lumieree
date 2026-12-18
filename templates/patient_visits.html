@@ -45,20 +45,22 @@
 
       <div class="col-md-12">
         <label class="form-label">{{ t('prescribed_meds') }}</label>
-        <div class="">
-          <table class="table table-bordered" id="prescription-table">
+        {% for unit in ['pills', 'grams', 'bottle'] %}
+        <div class="mb-3">
+          <div class="fw-semibold mb-1">{{ t(unit) }}</div>
+          <table class="table table-bordered mb-1">
             <thead class="table-light">
               <tr>
                 <th>{{ t('medicine_name') }}</th>
-                <th>{{ t('quantity') }}</th>
-                <th>{{ t('dosage') }}</th>
-                <th></th>
+                <th style="width: 30%;">{{ t('quantity') }}</th>
+                <th style="width: 60px;"></th>
               </tr>
             </thead>
-            <tbody id="prescription-list"></tbody>
+            <tbody class="med-list" data-unit="{{ unit }}"></tbody>
           </table>
+          <button type="button" class="btn btn-outline-secondary add-med-row" data-unit="{{ unit }}">+</button>
         </div>
-        <button type="button" class="btn btn-outline-secondary mt-2" id="add-med-row">+</button>
+        {% endfor %}
       </div>
 
       <div class="col-md-12 text-end mt-2">
@@ -254,8 +256,10 @@
 </table>
 
 <script nonce="{{ csp_nonce }}">
-  const medTbody = document.getElementById('prescription-list');
-  const addMedBtn = document.getElementById('add-med-row');
+  const MED_UNITS = ['pills', 'grams', 'bottle'];
+  const medTbodies = [...document.querySelectorAll('.med-list')];
+  const medTbody = medTbodies[0] || null;
+  const allMedRows = () => medTbodies.flatMap(tb => [...tb.querySelectorAll('tr')]);
   const servicesTbody = document.getElementById('services-list');
   const addServiceBtn = document.getElementById('add-service-row');
   const visitForm = medTbody ? medTbody.closest('form') : null;
@@ -391,7 +395,7 @@
     let medTotal = 0;
 
     if (medTbody) {
-      medTbody.querySelectorAll('tr').forEach(tr => {
+      allMedRows().forEach(tr => {
         const nameInput = tr.querySelector('input[name="med_name"]');
         const medIdInput = tr.querySelector('input[name="med_id"]');
         const qtyInput = tr.querySelector('input[name="med_quantity"]');
@@ -589,7 +593,7 @@
     });
   }
 
-  function addMedicineRow(prefill = null) {
+  function addMedicineRow(prefill = null, unit = 'pills') {
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>
@@ -601,20 +605,17 @@
               style="max-height: 320px; overflow-y: auto; z-index: 2000;" hidden></ul>
         </div>
       </td>
-      <td><input type="number" name="med_quantity" class="form-control" min="1" value="1"></td>
       <td>
-        <select name="med_dosage" class="form-select">
-          <option value="" disabled selected>{{ t('select_unit') if t('select_unit') else 'Select unit' }}</option>
-          <option value="pills">{{ t('pills') if t('pills') else 'pills' }}</option>
-          <option value="grams">{{ t('grams') if t('grams') else 'grams' }}</option>
-          <option value="bottle">{{ t('bottle') if t('bottle') else 'bottle' }}</option>
-        </select>
+        <input type="number" name="med_quantity" class="form-control" min="1" value="1">
+        <input type="hidden" name="med_dosage" value="">
       </td>
       <td class="text-center">
         <button type="button" class="btn btn-outline-danger btn-sm remove-med-row">x</button>
       </td>
     `;
-    medTbody.appendChild(tr);
+    const unitList = medTbodies.find(tb => tb.dataset.unit === unit) || medTbody;
+    tr.querySelector('input[name="med_dosage"]').value = unit;
+    unitList.appendChild(tr);
 
     const nameInput = tr.querySelector('input[name="med_name"]');
     const medIdInput = tr.querySelector('input[name="med_id"]');
@@ -641,7 +642,6 @@
         nameInput.value = prefill.name || '';
       }
       qtyInput.value = (prefill.quantity ?? 1);
-      if (prefill.dosage) tr.querySelector('[name="med_dosage"]').value = prefill.dosage;
     }
 
     recalcTotals();
@@ -720,9 +720,9 @@
     addOtherServiceBtn.addEventListener('click', () => addOtherServiceRow());
   }
 
-  if (addMedBtn) {
-    addMedBtn.addEventListener('click', () => addMedicineRow());
-  }
+  document.querySelectorAll('.add-med-row').forEach(btn => {
+    btn.addEventListener('click', () => addMedicineRow(null, btn.dataset.unit));
+  });
 
   if (addServiceBtn) {
     addServiceBtn.addEventListener('click', () => addServiceRow());
@@ -754,7 +754,7 @@
       await ensureMedicineInventory();
       let invalidInput = null;
 
-      medTbody.querySelectorAll('tr').forEach(tr => {
+      allMedRows().forEach(tr => {
         const nameInput = tr.querySelector('input[name="med_name"]');
         const medIdInput = tr.querySelector('input[name="med_id"]');
         if (!nameInput || !medIdInput) return;
@@ -796,8 +796,15 @@
       }
     }
 
-    if (draftMeds.length) draftMeds.forEach(addMedicineRow);
-    else addMedicineRow();
+    draftMeds.forEach(med => {
+      const unit = MED_UNITS.includes(med.dosage) ? med.dosage : 'pills';
+      addMedicineRow(med, unit);
+      // Keep a legacy/unknown unit as it was saved instead of silently relabelling it.
+      if (med.dosage && !MED_UNITS.includes(med.dosage)) {
+        const rows = allMedRows();
+        rows[rows.length - 1].querySelector('input[name="med_dosage"]').value = med.dosage;
+      }
+    });
 
     const draftOther = draftServices.filter(s => s && s.other);
     const draftRegular = draftServices.filter(s => !(s && s.other));

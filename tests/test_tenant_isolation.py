@@ -207,3 +207,11 @@ def test_deleting_visit_keeps_completed_queue_entry_with_charges(users, login_as
     assert kept is not None and kept.visit_snapshot["consultation_fee"] == 20.0
     page = a.get(f"/receipt/queue/{queue.id}").get_data(as_text=True)
     assert "Acupuncture" in page and "$20.00" in page
+
+
+def test_visit_form_has_one_medicine_section_per_unit(users, login_as):
+    patient, _, visit, _ = _seed(users["a"])
+    page = login_as("a").get(f"/patients/{patient.id}/visits?edit={visit.id}").get_data(as_text=True)
+    for unit in ("pills", "grams", "bottle"):
+        assert f'class="med-list" data-unit="{unit}"' in page
+    assert '<select name="med_dosage"' not in page
