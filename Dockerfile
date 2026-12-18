@@ -3,11 +3,7 @@ FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /build
 COPY requirements.txt .
-# Optional build secret `pip_ca` = extra CA bundle, for builds behind a TLS-inspecting proxy:
-#   docker build --secret id=pip_ca,src=/path/to/ca-bundle.crt .
-RUN --mount=type=secret,id=pip_ca,required=false \
-    if [ -f /run/secrets/pip_ca ]; then export PIP_CERT=/run/secrets/pip_ca; fi; \
-    python -m venv --without-pip /opt/venv && pip --python /opt/venv/bin/python install -r requirements.txt
+RUN python -m venv --without-pip /opt/venv && pip --python /opt/venv/bin/python install -r requirements.txt
 
 FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
 ENV PYTHONUNBUFFERED=1 \

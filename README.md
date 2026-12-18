@@ -87,3 +87,37 @@ docker compose up -d --build     # PostgreSQL, migrations + first admin, web on 
 ```
 `POSTGRES_PASSWORD` only applies when the database is first created;
 `docker compose down -v` resets it (and deletes all data).
+
+### C. Railway (hosted, optional)
+
+Railway can build the project from its `Dockerfile` and provides a managed PostgreSQL database. Only do this if clinic
+staff must reach the site from outside the clinic network. The data then lives on a third-party server, so check your
+data-protection obligations (e.g. Singapore PDPA) first. The repository must stay **private** (it contains `.env`), and
+the values in that `.env` must not be reused: set your own in Railway.
+
+1. Push the repository to GitHub (private).
+2. In Railway: **New Project → Deploy from GitHub repo**. It detects the `Dockerfile` and builds it.
+3. Add a database: **New → Database → PostgreSQL**.
+4. On the web service, set these variables:
+
+   | Variable | Value |
+   | --- | --- |
+   | `APP_ENV` | `production` |
+   | `SECRET_KEY` | random string, at least 32 characters (the app refuses to start without it in production) |
+   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (reference to the database service; the app converts it to the psycopg 3 driver) |
+   | `TRUSTED_PROXY_COUNT` | `1` (the client IP and HTTPS are read from Railway's proxy) |
+   | `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD` | your first super admin (password of 12+ characters) |
+   | `REQUIRE_MFA_FOR_ADMINS` | `false` to keep two-factor optional (it is on by default when `APP_ENV=production`) |
+   | `CLINIC_NAME`, `CLINIC_NAME_ZH`, `CLINIC_REG_NO`, `CLINIC_ADDRESS` | receipt header text |
+
+5. In the web service settings, set the **pre-deploy command** to `flask db upgrade && flask ensure-super-admin` (the
+   same two steps the `migrate` service runs in Docker Compose), and the health check path to `/healthz`. Leave the
+   **start command** empty: the image's own `CMD` starts gunicorn on Railway's `$PORT`.
+6. Choose the Southeast Asia (Singapore) region if it is offered, then under **Networking** generate a domain (HTTPS is
+   automatic) or attach your own.
+7. Open the site and sign in with the bootstrap admin. That account is a super admin and only sees the account pages:
+   create the clinic's `staff` account on the **Super Admin** page and sign in with that to use the clinic pages.
+
+Notes: the compose `backup` service does not run on Railway, so use Railway's database backups or schedule your own
+`pg_dump`; to update, push to the connected branch and Railway rebuilds and runs the pre-deploy command; Railway bills
+by usage (check its current pricing).
