@@ -55,7 +55,7 @@
           {% for hour in range(10, 21) %}
           <td><input type="text" class="form-control" name="slot_1_{{ hour }}"></td>
           {% endfor %}
-          <td></td>
+          <td><button type="button" class="btn btn-sm btn-danger remove-row" aria-label="{{ t('cancel') }}">✖</button></td>
         </tr>
       {% else %}
         {% for patient in patients %}
@@ -178,14 +178,18 @@
       tr.appendChild(makeCell(`slot_${index}_${hour}`, value));
     }
     const actions = document.createElement('td');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '✖';
     if (entry && entry.name) {
-      const button = document.createElement('button');
-      button.type = 'button';
+      // Saved appointment: cancelling deletes it on the server.
       button.className = 'btn btn-sm btn-danger cancel-appointment';
       button.dataset.name = entry.name;
-      button.textContent = '✖';
-      actions.appendChild(button);
+    } else {
+      // New, unsaved row: cancelling just removes the row from the form.
+      button.className = 'btn btn-sm btn-danger remove-row';
     }
+    actions.appendChild(button);
     tr.appendChild(actions);
     return tr;
   }
@@ -212,7 +216,23 @@
   document.getElementById('appointmentBody').addEventListener('click', function (event) {
     const button = event.target.closest('.cancel-appointment');
     if (button) cancelAppointment(button, button.dataset.name);
+    const removeButton = event.target.closest('.remove-row');
+    if (removeButton) {
+      removeButton.closest('tr').remove();
+      renumberRows();
+    }
   });
+
+  // The server reads rows 1, 2, 3 … and stops at the first gap, so renumber the inputs after any row is removed.
+  function renumberRows() {
+    const rows = document.querySelectorAll('#appointmentBody tr');
+    rows.forEach(function (tr, i) {
+      tr.querySelectorAll('input').forEach(function (input) {
+        input.name = input.name.replace(/^(patient_name|contact|slot)_\d+/, '$1_' + (i + 1));
+      });
+    });
+    rowCount = rows.length + 1;
+  }
 
   function cancelAppointment(button, patientName) {
     const date = document.getElementById("selectedDate").value;
@@ -229,6 +249,7 @@
     }).then(res => {
       if (res.status === 204) {
         button.closest('tr').remove();
+        renumberRows();
         calendar.refetchEvents();
       } else {
         alert("Failed to cancel appointment.");
