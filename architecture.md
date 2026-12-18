@@ -304,6 +304,7 @@ endpoint or tracing yet (PRD §10).
 
 | Date | Change |
 | --- | --- |
+| 2026-12-19 | §9: README Railway variable table now lists every variable set on the deployed service (clinic receipt fields split out, `POSTGRES_PASSWORD` and `BACKUP_HOUR_SGT` noted as not used by the app on Railway); no code change |
 | 2026-12-19 | §9: the Railway pre-deploy command is wrapped in `sh -c` (verified on a real deployment: with the bare `&&` form the bootstrap admin was never created); README §C explains how to check the deploy log |
 | 2026-12-19 | Dockerfile: removed the optional `pip_ca` build-secret mount (it was unused by compose and Railway's Dockerfile validation rejects secret mounts); the builder stage is now a plain `RUN` |
 | 2026-12-19 | §9: documented the optional Railway deployment (README §C): variables, pre-deploy migration command, no backup service; no code change |

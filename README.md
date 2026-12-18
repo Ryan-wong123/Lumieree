@@ -106,9 +106,15 @@ the values in that `.env` must not be reused: set your own in Railway.
    | `SECRET_KEY` | random string, at least 32 characters (the app refuses to start without it in production) |
    | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (reference to the database service; the app converts it to the psycopg 3 driver) |
    | `TRUSTED_PROXY_COUNT` | `1` (the client IP and HTTPS are read from Railway's proxy) |
-   | `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD` | your first super admin (password of 12+ characters) |
+   | `BOOTSTRAP_ADMIN_USERNAME` | username of your first super admin, e.g. `admin` |
+   | `BOOTSTRAP_ADMIN_PASSWORD` | its password (12+ characters; pick a strong one, this is a public site) |
    | `REQUIRE_MFA_FOR_ADMINS` | `false` to keep two-factor optional (it is on by default when `APP_ENV=production`) |
-   | `CLINIC_NAME`, `CLINIC_NAME_ZH`, `CLINIC_REG_NO`, `CLINIC_ADDRESS` | receipt header text |
+   | `CLINIC_NAME` | clinic name on receipts, e.g. `Harmony TCM Healthcare` |
+   | `CLINIC_NAME_ZH` | Chinese clinic name on receipts |
+   | `CLINIC_REG_NO` | clinic registration number on receipts |
+   | `CLINIC_ADDRESS` | address and phone line on receipts |
+   | `POSTGRES_PASSWORD` | the database password. Railway's Postgres service creates it; the app does not read it (it uses `DATABASE_URL`), so it is optional on the web service |
+   | `BACKUP_HOUR_SGT` | `18`. Only used by the compose `backup` service, which does not run on Railway, so it has no effect there |
 
 5. In the web service settings, set the **pre-deploy command** to exactly
    `sh -c "flask db upgrade && flask ensure-super-admin"` (the same two steps the `migrate` service runs in Docker
