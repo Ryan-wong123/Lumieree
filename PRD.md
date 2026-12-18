@@ -228,6 +228,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-19 | §6: README Railway steps corrected (pre-deploy command wrapped in `sh -c`, how to confirm the first admin was created); no requirement change |
 | 2026-12-19 | §6: Dockerfile no longer uses a build-secret mount so the image builds on Railway; no requirement change |
 | 2026-12-19 | §6: documented the optional Railway deployment (README §C); no requirement change |
 | 2026-12-19 | Everything is Singapore time (new NFR row); DASH-1: the dashboard shows the latest 5 visits and 5 completed orders per section with a View all / Show less button for the rest |

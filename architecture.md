@@ -247,7 +247,7 @@ Environment variables read by the application (defaults in `lumieree/config.py`)
 
 ## 9. Deployment architecture
 
-The primary deployment is Docker Compose on one PC (see the README for the one-click Windows set-up). An optional hosted deployment on Railway (README §C) runs the same image with a managed PostgreSQL: `APP_ENV=production`, `SECRET_KEY`, `DATABASE_URL` and `TRUSTED_PROXY_COUNT=1` set as service variables, and `flask db upgrade && flask ensure-super-admin` as the pre-deploy command in place of the `migrate` service (no start command is set: the image's `CMD` runs gunicorn on `$PORT`); the compose `backup` service is not used there.
+The primary deployment is Docker Compose on one PC (see the README for the one-click Windows set-up). An optional hosted deployment on Railway (README §C) runs the same image with a managed PostgreSQL: `APP_ENV=production`, `SECRET_KEY`, `DATABASE_URL` and `TRUSTED_PROXY_COUNT=1` set as service variables, and `sh -c "flask db upgrade && flask ensure-super-admin"` as the pre-deploy command in place of the `migrate` service (no start command is set: the image's `CMD` runs gunicorn on `$PORT`); the compose `backup` service is not used there.
 
 * **Image**: multi-stage `Dockerfile` (builder venv built without pip → slim runtime), non-root, `HEALTHCHECK` on
   `/healthz`. The runtime stage applies Debian security updates (`apt-get upgrade`) and removes pip / setuptools / wheel,
@@ -304,6 +304,7 @@ endpoint or tracing yet (PRD §10).
 
 | Date | Change |
 | --- | --- |
+| 2026-12-19 | §9: the Railway pre-deploy command is wrapped in `sh -c` (verified on a real deployment: with the bare `&&` form the bootstrap admin was never created); README §C explains how to check the deploy log |
 | 2026-12-19 | Dockerfile: removed the optional `pip_ca` build-secret mount (it was unused by compose and Railway's Dockerfile validation rejects secret mounts); the builder stage is now a plain `RUN` |
 | 2026-12-19 | §9: documented the optional Railway deployment (README §C): variables, pre-deploy migration command, no backup service; no code change |
 | 2026-12-19 | Singapore time everywhere: `utils.SGT`, `now_sgt()`, `to_sgt()`, `sgt` template filter; `today()`, the visit form's default date, receipt / patient-PDF dates, CSV and audit times and the dashboard periods use it; audit column label now `Time (SGT)`; dashboard lists show 5 rows with a View all / Show less toggle |
