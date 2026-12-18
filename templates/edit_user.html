@@ -5,7 +5,6 @@
 
 <div class="mb-3">
   <div><strong>{{ t('username') }}:</strong> {{ u.username }}</div>
-  <div><strong>{{ t('email') }}:</strong> {{ u.email or "N/A" }}</div>
   <div><strong>{{ t('mfa_state') }}:</strong> {{ t('mfa_on') if u.mfa_enabled else t('mfa_off') }}</div>
 </div>
 
@@ -28,8 +27,9 @@
   <hr>
 
   <div class="mb-3">
-    <label class="form-label">{{ t('change_email') }}</label>
-    <input class="form-control" name="new_email" type="email" autocomplete="off">
+    <label class="form-label">{{ t('change_username') }}</label>
+    <input class="form-control" name="new_username" type="text" maxlength="64" autocomplete="off"
+           placeholder="{{ u.username }}">
   </div>
 
   <div class="mb-3">

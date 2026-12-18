@@ -98,12 +98,15 @@ def test_security_headers(browser):
     assert resp.headers["Cache-Control"] == "no-store"
 
 
-def test_must_change_password_forces_settings(app, users, login_as):
+def test_must_change_password_only_warns(app, users, login_as):
     users["a"].must_change_password = True
     db.session.commit()
     b = login_as("a")
     resp = b.get("/patients")
-    assert resp.status_code == 302 and "/settings" in resp.headers["Location"]
+    assert resp.status_code == 200 and "set by an administrator" in resp.get_data(as_text=True)
+    # changing the password clears the warning
+    b.post("/settings", {"new_password": "a brand new password"})
+    assert "set by an administrator" not in b.get("/patients").get_data(as_text=True)
 
 
 def test_login_is_rate_limited(app, users, browser):

@@ -78,6 +78,12 @@
 
   <!-- Main Content -->
   <div class="container">
+    {% if current_user and current_user.must_change_password %}
+    <div class="alert alert-warning" role="alert">
+      {{ t('change_password_warning') }}
+      <a href="{{ url_for('auth.settings') }}" class="alert-link">{{ t('account_settings') }}</a>
+    </div>
+    {% endif %}
     {% with messages = get_flashed_messages() %}
     {% for message in messages %}
     <div class="alert alert-info" role="alert">{{ message }}</div>
