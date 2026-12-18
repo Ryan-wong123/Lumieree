@@ -23,6 +23,7 @@
       <div class="collapse navbar-collapse" id="navbarNav">
         <ul class="navbar-nav me-auto">
           {% if current_user %}
+          {% if not current_user.is_super_admin %}
           <li class="nav-item">
             <a class="nav-link {% if request.path.startswith('/appointments') %}active{% endif %}"
               href="/appointments">{{ t('appointment') }}</a>
@@ -39,11 +40,11 @@
             <a class="nav-link {% if request.path.startswith('/inventory') %}active{% endif %}"
               href="/inventory">{{ t('inventory') }}</a>
           </li> 
-          {% if current_user.is_admin %}
           <li class="nav-item">
-            <a class="nav-link {% if request.path.startswith('/admin') and not request.path.startswith('/admin/users') and not request.path.startswith('/admin/audit') %}active{% endif %}"
+            <a class="nav-link {% if request.path.startswith('/admin') %}active{% endif %}"
               href="/admin/dashboard">{{ t('admin') }}</a>
           </li>
+          {% else %}
           <li class="nav-item">
             <a class="nav-link {% if request.path.startswith('/admin/audit') %}active{% endif %}"
               href="{{ url_for('admin.audit_log') }}">{{ t('audit_log') }}</a>
@@ -78,6 +79,12 @@
 
   <!-- Main Content -->
   <div class="container">
+    {% if current_user and current_user.must_change_password %}
+    <div class="alert alert-warning" role="alert">
+      {{ t('change_password_warning') }}
+      <a href="{{ url_for('auth.settings') }}" class="alert-link">{{ t('account_settings') }}</a>
+    </div>
+    {% endif %}
     {% with messages = get_flashed_messages() %}
     {% for message in messages %}
     <div class="alert alert-info" role="alert">{{ message }}</div>

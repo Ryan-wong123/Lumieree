@@ -4,7 +4,7 @@
 > user-visible behaviour, roles, permissions, or data handling must update this file in the same change set
 > (see `AGENTS.md`). Technical design lives in [`architecture.md`](architecture.md).
 
-Status: Implemented = in the code today · Planned = not built yet · Last reviewed: 2026-12-17
+Status: Implemented = in the code today · Planned = not built yet · Last reviewed: 2026-12-18
 
 ## 1. Overview
 
@@ -37,9 +37,9 @@ native mobile apps, multi-branch inventory transfers, multiple staff sharing one
 
 | Role | Who | Can do |
 | --- | --- | --- |
-| `staff` | Clinic account used by physician / front desk | Everything in §4 except the dashboard, CSV exports and account management |
-| `admin` | Clinic owner / manager account | `staff` capabilities + dashboard + CSV exports |
-| `super_admin` | Platform operator | `admin` capabilities + create / edit / disable / delete accounts. Created only through the CLI |
+| `staff` | Clinic account used by physician / front desk | Everything in §4 except the audit log and account management (the dashboard and CSV exports included) |
+| `admin` | Clinic owner / manager account | Same as `staff` (the dashboard and exports are no longer admin-only) |
+| `super_admin` | Platform operator | Only the **Super Admin** (create / edit / disable / delete accounts), **Audit Log** and **Settings** pages and the language toggle; every clinic page (patients, inventory, front desk, appointments, dashboard) is unavailable and redirects to the account list. Created only through the CLI |
 
 **Tenancy:** each account is its own tenant. Patients, visits, medicines, queue items and appointments are visible
 only to the account that created them. Deleting an account deletes all of its data.
@@ -47,16 +47,16 @@ only to the account that created them. Deleting an account deletes all of its da
 ## 3. Key user journeys
 
 1. **Consultation.** Physician opens a patient → *Visits* → records condition, adds medicines (autocomplete shows
-   stock) and services (catalogue or free text with price), writes notes / discharge advice → **Save draft** (restored
+   stock) and services (free text with price), writes notes / discharge advice → **Save draft** (restored
    next time) or **Confirm**. A confirmed visit with medicines is sent to the front-desk queue.
 2. **Dispensing.** Front desk sees the waiting queue → **Mark completed** (stock is deducted once) → receipt page →
    tick the lines to bill (or enter a custom line) → **Generate PDF receipt**. **Void** returns the order to waiting
    and restores stock.
 3. **Inventory.** Add medicines/batches, edit, adjust stock, import a CSV, scan or type a barcode.
 4. **Scheduling.** Pick a date on the calendar, fill the hourly grid (10:00–20:00), save; colours show how busy each day is.
-5. **Management.** Admin reviews the dashboard (visits in a date range, low stock, recent orders) and exports CSVs.
-6. **Platform operations.** Super admin creates clinic accounts with a temporary password; the clinic must change it
-   at first login.
+5. **Management.** Clinic staff review the dashboard (visits and completed orders in a date range, low stock) and exports CSVs.
+6. **Platform operations.** Super admin creates clinic accounts with a temporary password; the clinic sees a warning
+   recommending a new password until they change it, but can use every page meanwhile.
 
 ## 4. Functional requirements
 
@@ -65,18 +65,18 @@ only to the account that created them. Deleting an account deletes all of its da
 | ID | Requirement |
 | --- | --- |
 | AUTH-1 | Sign in with username + password; one generic error for wrong password, unknown user or disabled account |
-| AUTH-2 | Passwords ≥ 12 characters, stored as salted scrypt hashes; users may change e-mail / password in Settings after confirming the current password |
+| AUTH-2 | Passwords ≥ 12 characters, stored as salted scrypt hashes; users may change their username (login name, unique, stored lower-case) and password in Settings (no current-password prompt); the e-mail is no longer editable there (a super admin can still edit it) |
 | AUTH-3 | Login attempts are rate limited per client IP |
 | AUTH-4 | Sessions last 8 hours; deactivation, role change or password change takes effect immediately |
-| AUTH-5 | Accounts created by a super admin must change the temporary password at first login |
-| AUTH-6 | Super admin can create (`staff`/`admin`), edit role / e-mail / active flag, reset passwords and delete accounts; cannot disable, demote or delete themselves or the last active super admin |
+| AUTH-5 | Accounts created by a super admin, or whose password a super admin reset, show a warning banner on every page recommending a password change in Settings until the user changes it; the warning does not block any page |
+| AUTH-6 | Super admin can create (`staff`/`admin`), edit role / username / active flag, reset passwords and delete accounts; cannot disable, demote or delete themselves or the last active super admin |
 | AUTH-7 | The first super admin is created from the CLI (`create-super-admin`) or the idempotent bootstrap (`ensure-super-admin`) |
-| AUTH-8 | `/admin/dashboard` and CSV exports require `admin`; account management requires `super_admin` |
+| AUTH-8 | `/admin/dashboard` and CSV exports are available to `staff` and `admin` accounts; account management and the audit log require `super_admin`; a `super_admin` can reach only those pages and Settings |
 | AUTH-9 | Any user can turn on two-factor authentication in Settings: scan a QR code (or type the key) into an authenticator app and confirm with a 6-digit code. Sign-in then needs the password **and** a code |
 | AUTH-10 | Each code works once; the second step must be completed within 5 minutes and 5 tries, and is rate limited |
 | AUTH-11 | Turning two-factor on shows 8 one-time recovery codes exactly once; each works once. Turning it off needs the current password and a code (or a recovery code) |
 | AUTH-12 | A super admin can reset another user's two-factor (lost device and codes); the user's other sessions are signed out |
-| AUTH-13 | Two-factor is **mandatory for administrator accounts** (`admin`, `super_admin`) when `REQUIRE_MFA_FOR_ADMINS` is on (default in production): until it is set up they can reach only Settings and Logout, and they cannot turn it off. Staff may opt in |
+| AUTH-13 | Two-factor is **optional for every account**, administrators included: it is only active once the user turns it on in Settings (and can turn it off there). An operator may force it for `admin` / `super_admin` accounts with `REQUIRE_MFA_FOR_ADMINS`; that switch is off unless `APP_ENV=production` |
 | AUTH-14 | Break-glass: an operator can turn off one account's two-factor with `flask reset-mfa --username <name>` (audited; the user is signed out and, if their role requires it, must set it up again) |
 
 ### 4.2 Patients (Implemented)
@@ -84,31 +84,32 @@ only to the account that created them. Deleting an account deletes all of its da
 | ID | Requirement |
 | --- | --- |
 | PAT-1 | Create / edit / delete patients: name (required), NRIC/ID, date of birth, gender, contact, e-mail, address |
-| PAT-2 | Medical history: yes/no for diabetes, hypertension, heart disease, asthma, stroke, kidney disease, high cholesterol; taking western medicine (+ duration); other conditions; drug allergies |
+| PAT-2 | Medical history: yes/no for diabetes, hypertension, heart disease, asthma, stroke, kidney disease, high cholesterol; taking western medicine (+ duration); other conditions; drug allergies. Every yes/no answer is optional (left blank = not recorded); only the western-medicine duration is required when "Yes" is chosen |
 | PAT-3 | Search by name, contact or NRIC (case-insensitive; wildcard characters are treated literally) |
 | PAT-4 | The list shows each patient's confirmed-visit count |
 | PAT-5 | Deleting a patient deletes their visits; queue history is kept and shown as "Unknown (Deleted)" |
-| PAT-6 | **Export data** on the patient list downloads everything held about one patient (record and all visits, including drafts) as a JSON file, for access requests |
+| PAT-6 | **Export data** on the patient list downloads (as `<patient name>.pdf`) everything held about one patient (record and all visits, including drafts) as a readable PDF (personal details, medical history, each visit with medications, services, fee, notes and advice), for access requests |
 | PAT-7 | Deleting a patient is the erasure path for deletion requests. It also deletes that clinic's appointment entries for the patient, matched by name (case-insensitive) and, when both the patient and the entry have a contact number, by that number; the number of entries removed is shown and audited |
 
 ### 4.2a Audit log (Implemented)
 
 | ID | Requirement |
 | --- | --- |
-| AUD-1 | The system records sign-ins (success, failure, second-factor failure, recovery-code use), logouts, password / e-mail / two-factor changes, patient view / create / update / export / erase, receipt views and PDFs, CSV exports, and account management, each with who, when, which record and the client IP |
-| AUD-2 | Admins read the log at **Audit Log** (newest first, filter by event prefix, paged). A clinic sees events on its own account; a super admin sees all |
-| AUD-4 | ~~When at least 5 failed sign-ins (password or second factor) happen within 5 minutes, an e-mail alert with the top source addresses is sent through the alert topic (checked every 5 minutes)~~ **Removed 2026-12-17** (it depended on the AWS deployment) | Removed |
+| AUD-1 | The system records sign-ins (success, failure, second-factor failure, recovery-code use), logouts, password / username / two-factor changes, patient view / create / update / export / erase, visit create / update / delete, receipt views and PDFs, CSV exports, and account management, each with who, when, which record and the client IP |
+| AUD-2 | The super admin reads the log at **Audit Log** (newest first, filter by event prefix, paged), covering every account; clinic accounts cannot open it |
 | AUD-3 | Entries cannot be edited or deleted through the application and survive deletion of the user who caused them. The name typed for an unknown user is never stored |
 
 ### 4.3 Visits and prescriptions (Implemented)
 
 | ID | Requirement |
 | --- | --- |
-| VIS-1 | A visit records date, condition, prescribed medicines (name, quantity, unit), services with prices, notes and discharge advice |
+| VIS-1 | A visit records date, condition, prescribed medicines (name and quantity, entered in separate Pills, Grams and Bottle sections that set the unit), services with prices, notes and discharge advice |
 | VIS-2 | **Save draft** keeps one draft per patient, replacing any earlier one, and pre-fills the form next time; **Confirm** stores the visit and removes the draft |
 | VIS-3 | Confirming a visit that has medicines creates a front-desk queue item |
-| VIS-4 | Medicine autocomplete shows live stock (out-of-stock items last); running totals for medicines, services and grand total |
+| VIS-4 | Medicine autocomplete lists only medicines that are in stock, with their live stock; running totals for each medicine unit (pills, grams, bottle), medicines overall, services and grand total |
 | VIS-5 | Past visits are listed oldest → newest and can be filtered by date range |
+| VIS-6 | A visit has a Consultation Fee input (between the other-charges subtotal and the grand total); the grand total updates live as it is typed and the fee is stored with the visit |
+| VIS-7 | Each past visit has an Edit button that loads it into the visit form; saving updates that visit in place (no new visit). A still-waiting front-desk queue item for the visit is updated with the new medicines (kept even if none remain, since it is also used for the receipt; created if the visit had none); a completed one is left untouched. A Delete button (with confirmation) removes the visit: its waiting front-desk entry is removed too, a completed one stays with all its data (including charges on the receipt). The past-visits table wraps long text vertically and lists medicines and services as bullets. Services and other charges reload into their own sections |
 
 ### 4.4 Front desk and receipts (Implemented)
 
@@ -120,6 +121,7 @@ only to the account that created them. Deleting an account deletes all of its da
 | FD-4 | Receipt page lists medicines (priced from the current inventory price) and the visit's services with checkboxes |
 | FD-5 | The PDF receipt is built on the server from stored data; the browser only chooses which lines to include. A single custom line + total may be entered when nothing is selected |
 | FD-6 | PDF header (clinic name in Chinese and English, registration number, address) comes from configuration |
+| FD-7 | The visit's Consultation Fee appears on the receipt page as a selectable line (included in the total) and on the PDF as "Consultation Fee" |
 
 ### 4.5 Inventory (Implemented)
 
@@ -128,7 +130,7 @@ only to the account that created them. Deleting an account deletes all of its da
 | INV-1 | A medicine record is one batch: name (Chinese), English name, company, type (pills / grams / bottle), price, stock, expiry date, optional barcode, generated SKU |
 | INV-2 | Inventory page groups batches by medicine name; search by name, English name or barcode |
 | INV-3 | Add, edit, delete; set stock; adjust by barcode (scan with the camera or type) |
-| INV-4 | CSV import (≤ 2 MB, ≤ 5000 rows; headers matched case-insensitively): creates or updates batches by SKU or by name + company + type + expiry |
+| INV-4 | CSV import (≤ 2 MB, ≤ 5000 rows; headers matched case-insensitively; a bilingual header such as `name/名字` counts as `name`): creates or updates batches by SKU or by name + company + type + expiry |
 | INV-5 | Invalid numbers, negative prices/stock and bad dates are rejected with a message (never a server error) |
 
 ### 4.6 Appointments (Implemented)
@@ -140,11 +142,11 @@ only to the account that created them. Deleting an account deletes all of its da
 | APT-3 | Cancel a single patient's appointment from the grid |
 | APT-4 | Names and notes are always displayed as text (no markup execution) |
 
-### 4.7 Dashboard and exports (Implemented, admin)
+### 4.7 Dashboard and exports (Implemented, staff and admin)
 
 | ID | Requirement |
 | --- | --- |
-| DASH-1 | Totals: patients and dispensed/queued prescriptions; visits in a chosen date range (default today); low-stock list (stock ≤ 10); five most recent completed orders |
+| DASH-1 | Totals: patients and dispensed/queued prescriptions; visits and completed orders in a chosen date range (default today), the latest 5 of each shown, with a **View all (N)** button at the top right of the section that expands the rest and collapses it again; low-stock list (stock ≤ 10) |
 | DASH-2 | CSV exports of confirmed visits and of the queue; spreadsheet formula injection is neutralised |
 
 ### 4.8 Language (Implemented)
@@ -157,11 +159,12 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 | --- | --- | --- |
 | Security | Tenant isolation on every query; CSRF protection; CSP (no inline scripts without a per-request nonce) and security headers; all third-party front-end assets self-hosted (no external requests); optional two-factor; audit log; no secrets in the repository; production refuses to start with a weak `SECRET_KEY` | Implemented |
 | Supply chain | CI scans dependencies, the repository and the container image (Trivy) and fails on fixable HIGH/CRITICAL findings; GitHub Actions and base images are pinned; Dependabot proposes weekly updates | Implemented |
-| Privacy | Patient data may include NRIC and medical history. Operators must run the service under applicable law (e.g. Singapore PDPA): TLS everywhere, access limited to authorised accounts, backups encrypted at rest, deletion on request (account deletion removes all data). *This document is not legal advice.* | Partly implemented (see §10) |
+| Privacy | Patient data may include NRIC and medical history. Operators must run the service under applicable law (e.g. Singapore PDPA): access limited to authorised accounts, the PC and its backups kept physically secure, deletion on request (account deletion removes all data). *This document is not legal advice.* | Partly implemented (see §10) |
 | Availability | Containers restart automatically (compose restart policy) and the site starts at every Windows sign-in; readiness/liveness probes; single host, no high availability | Implemented |
 | Performance | Typical page renders < 300 ms for a clinic-sized dataset (thousands of patients); list pages query only the owner's rows through indexes | Target |
 | Scalability | Sized for one clinic on one PC; login rate-limit counters are kept in memory (per worker) | Implemented |
 | Data durability | PostgreSQL with a daily logical backup at 18:00 Singapore time (never deleted); restore procedure in the README | Implemented |
+| Time zone | All dates and times the clinic sees (today's date, report periods, dashboard / audit / CSV times, receipt and export dates) are Singapore time (UTC+8, no daylight saving); timestamps are stored in UTC | Implemented |
 | Accessibility / browsers | Current Chrome, Edge, Safari, Firefox; mobile-friendly layout (Bootstrap) | Target |
 | Maintainability | Application factory + blueprints, automated tests on PostgreSQL, linting, docs kept in sync by CI | Implemented |
 
@@ -194,10 +197,10 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 | Database | PostgreSQL |
 | Authentication | Local accounts with hashed passwords |
 | Hosting | Docker Compose on one PC on the clinic Wi-Fi |
-| Roles | Dashboard/exports restricted to `admin`; user management restricted to `super_admin` |
+| Roles | Dashboard/exports open to clinic accounts (`staff`, `admin`); user management and the audit log restricted to `super_admin`, who has no access to clinic pages |
 | Dead features | The unreachable prescription-creation page and prescription receipt route were removed |
 | Login identifier | Username (previously a Gmail address was synthesised from the typed name) |
-| Two-factor | Optional per account (TOTP app + recovery codes); enforcement for admins is on the roadmap |
+| Two-factor | Optional per account (TOTP app + recovery codes), switched on by the user in Settings; an operator can force it for admins with `REQUIRE_MFA_FOR_ADMINS` (off by default) |
 
 ## 10. Known limitations and roadmap
 
@@ -224,6 +227,28 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-19 | Everything is Singapore time (new NFR row); DASH-1: the dashboard shows the latest 5 visits and 5 completed orders per section with a View all / Show less button for the rest |
+| 2026-12-19 | DASH-1: the dashboard lists every visit and every completed order in the selected period (completed orders were limited to the latest five and ignored the dates); section titles show the period; PAT-6: the export file is named after the patient |
+| 2026-12-19 | PAT-6: Export data now downloads a readable PDF instead of a JSON file |
+| 2026-12-19 | AUTH-6: the super-admin Create User page no longer has an e-mail field (username, temporary password, role only) |
+| 2026-12-19 | Roles: the super admin sees only Audit Log, Settings, Super Admin and the language toggle (all clinic pages redirect to the account list); the Admin dashboard and exports move to staff and admin accounts; the Audit Log becomes super-admin only (AUTH-8, AUD-2, §2, §4.7, §9) |
+| 2026-12-19 | AUTH-5: a password set by a super admin no longer forces the user to Settings; a warning banner recommends changing it and disappears once they do |
+| 2026-12-18 | AUTH-6: the super-admin edit-user page shows and changes the username (unique, lower-case) instead of the e-mail; the e-mail line and field are removed |
+| 2026-12-18 | AUTH-2: Settings no longer asks for the current password when changing username or password (turning two-factor off still does) |
+| 2026-12-18 | AUTH-2, AUD-1: the Settings page edits the username instead of the e-mail (current password required); audit event `auth.username_changed` replaces `auth.email_changed` |
+| 2026-12-18 | Docs audit: VIS-4 now says out-of-stock medicines are not suggested; AUD-1 lists visit create / update / delete; AUD-4 (already removed) row dropped; AUTH-13 and §9 now say two-factor is optional (enforcement only via `REQUIRE_MFA_FOR_ADMINS`); §5 Privacy no longer requires TLS or encrypted backups; requirement rows reordered |
+| 2026-12-18 | VIS-1: the Services Rendered name is a free-text input instead of a dropdown of the service catalogue |
+| 2026-12-18 | VIS-4: per-unit medicine subtotals under each of the pills / grams / bottle tables; the Subtotal (Medicines) line is their sum |
+| 2026-12-18 | VIS-1: prescribed medicines are entered in three sections (pills, grams, bottle) instead of a per-row unit dropdown |
+| 2026-12-18 | VIS-7: deleting a visit removes its waiting queue entry but keeps completed ones (with charges); past-visits table wraps long text and bullets medicines/services |
+| 2026-12-18 | VIS-7: delete button on past visits; waiting queue entries are no longer deleted when all medicines are removed |
+| 2026-12-18 | VIS-7: edit past visits; waiting queue items follow the edit, completed ones do not; other charges reload into their own section |
+| 2026-12-18 | VIS-6, FD-7: Consultation Fee on visits and receipts |
+| 2026-12-18 | APPT: appointment table is back to the calendar's width with no scrolling (supersedes the wider-table entries below); name, contact and time-slot cells are auto-growing text areas that get taller when the text is longer than the cell, and Enter does not add a line break; no requirement change |
+| 2026-12-18 | APPT: new (unsaved) rows on the appointment page get a cancel button that removes the row from the form; rows are renumbered after any removal so later rows are still saved; no requirement change |
+| 2026-12-18 | APPT: appointment table inputs have a minimum width (160 px name/contact, 110 px time slots) and the table extends beyond the calendar column to almost the full window width, with no inner scrollbar; no requirement change |
+| 2026-12-18 | PAT-2: the medical-history yes/no radios on the add and edit patient pages are optional (no HTML `required`; the edit page no longer pre-selects "No" for western medicine) |
+| 2026-12-18 | INV-4: CSV import accepts bilingual headers (`name/名字`, `selling price/卖价格`, …); only the part before `/` is matched |
 | 2026-12-17 | Removed the Redis option for rate limiting (in-memory only; no requirement change) |
 | 2026-12-17 | §6: CI reduced to tests and scans; the container image is no longer published to GHCR |
 | 2026-12-17 | Removed Kubernetes (manifests and tests): Docker Compose on one PC is the only deployment; availability and scalability requirements reworded accordingly |

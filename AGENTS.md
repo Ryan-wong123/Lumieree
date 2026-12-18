@@ -18,8 +18,8 @@ Whenever you change the codebase, update the documentation **in the same change 
 | A user-visible feature, page, wording of a rule, validation | §3/§5 if structure changed | §3 Journeys, §4 Requirements (add/modify IDs), §10 roadmap |
 | A dependency, Dockerfile, compose file, CI workflow | §2 Stack, §9 Deployment, §11 CI | §6 Release requirements |
 | A blueprint/module (added, renamed, removed) | §3 Repository layout | – |
-| A CLI command | §5 CLI list | §4.1 / §4.9 if user-facing |
-| A decision with trade-offs (library, pattern, policy) | §13 Decision log | §9 Resolved decisions |
+| A CLI command | §5 CLI list | §4.1 if user-facing |
+| A decision with trade-offs (library, pattern, policy) | §12 Decision log | §9 Resolved decisions |
 | A limitation fixed or discovered | §7 "Known gaps" | §10 Known limitations and roadmap |
 
 ### 1.2 How to update
@@ -54,7 +54,7 @@ Whenever you change the codebase, update the documentation **in the same change 
 * **Security rules**: all state-changing routes are `POST` with CSRF (`<input name="csrf_token" value="{{ csrf_token() }}">`
   in forms; `X-CSRFToken` header for `fetch`). No secrets in the repo, no `debug=True`, no `|safe` on user data,
   no string-built HTML in JS (use DOM APIs), no raw SQL string formatting. Redirect targets must pass `is_safe_next`.
-  Role checks use `@admin_required` / `@super_admin_required`; authentication is enforced globally in
+  Role checks use `@super_admin_required`; authentication is enforced globally in
   `auth._load_user`.
 * **Validation**: use `utils.clean/to_int/to_decimal/parse_date`; invalid input must produce a flash message and a
   400/redirect, never a 500.

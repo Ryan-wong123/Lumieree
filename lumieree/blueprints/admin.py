@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import csv
 import io
+from datetime import UTC, datetime, time, timedelta
 
 from flask import Blueprint, Response, flash, g, redirect, render_template, request, url_for
 from sqlalchemy import func
 
 from .. import audit
-from ..auth import admin_required, create_user, current_uid, normalize_email, super_admin_required, validate_password
+from ..auth import create_user, current_uid, normalize_username, super_admin_required, validate_password
 from ..extensions import db
 from ..models import ROLES, AuditLog, Medicine, Patient, QueueItem, User, Visit
-from ..utils import ValidationError, clean, csv_safe, parse_date, to_int, today
+from ..utils import SGT, ValidationError, clean, csv_safe, parse_date, to_int, to_sgt, today
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -21,7 +22,6 @@ LOW_STOCK_THRESHOLD = 10
 
 # ------------------------------------------------------------------- dashboard
 @bp.get("/dashboard")
-@admin_required
 def dashboard():
     owner = current_uid()
     start = parse_date(request.args.get("start_date")) or today()
@@ -49,11 +49,18 @@ def dashboard():
         ).scalars()
     ]
 
+    # Every completed order created inside the selected days, in Singapore time.
+    period_start = datetime.combine(start, time.min, tzinfo=SGT).astimezone(UTC)  # UTC: what is stored
+    period_end = datetime.combine(end + timedelta(days=1), time.min, tzinfo=SGT).astimezone(UTC)
     completed = db.session.execute(
         db.select(QueueItem)
-        .where(QueueItem.owner_id == owner, QueueItem.status == "completed")
+        .where(
+            QueueItem.owner_id == owner,
+            QueueItem.status == "completed",
+            QueueItem.created_at >= period_start,
+            QueueItem.created_at < period_end,
+        )
         .order_by(QueueItem.created_at.desc())
-        .limit(5)
     ).scalars()
     recent = []
     for q in completed:
@@ -63,7 +70,7 @@ def dashboard():
                 "patient_name": patient.name if patient else "Unknown",
                 "status": q.status,
                 "items": q.items or [],
-                "timestamp": q.created_at.strftime("%Y-%m-%d %H:%M"),
+                "timestamp": to_sgt(q.created_at).strftime("%Y-%m-%d %H:%M"),
             }
         )
 
@@ -94,7 +101,6 @@ def _csv_response(header: list[str], rows: list[list], filename: str) -> Respons
 
 
 @bp.get("/export/visits.csv")
-@admin_required
 def export_visits():
     rows = db.session.execute(
         db.select(Patient.name, Patient.nric, Visit.date, Visit.condition, Visit.notes, Visit.created_at)
@@ -105,13 +111,15 @@ def export_visits():
     audit.record("export.visits_csv", detail=f"{len(rows)} rows")
     return _csv_response(
         ["Patient Name", "NRIC", "Date", "Condition", "Notes", "Created At"],
-        [[n, nric or "", d.isoformat(), c or "", notes or "", ca.isoformat()] for n, nric, d, c, notes, ca in rows],
+        [
+            [n, nric or "", d.isoformat(), c or "", notes or "", to_sgt(ca).isoformat()]
+            for n, nric, d, c, notes, ca in rows
+        ],
         "visit_records.csv",
     )
 
 
 @bp.get("/export/queue.csv")
-@admin_required
 def export_queue():
     owner = current_uid()
     queue = db.session.execute(
@@ -121,7 +129,7 @@ def export_queue():
     for q in queue:
         patient = q.patient if q.patient and q.patient.owner_id == owner else None
         items = "; ".join(f"{i.get('quantity')}x {i.get('name')}" for i in (q.items or []))
-        rows.append([patient.name if patient else "Unknown", q.status, q.created_at.isoformat(), items])
+        rows.append([patient.name if patient else "Unknown", q.status, to_sgt(q.created_at).isoformat(), items])
     audit.record("export.queue_csv", detail=f"{len(rows)} rows")
     return _csv_response(["Patient Name", "Status", "Timestamp", "Items"], rows, "queue_log.csv")
 
@@ -131,14 +139,12 @@ AUDIT_PAGE_SIZE = 100
 
 
 @bp.get("/audit")
-@admin_required
+@super_admin_required
 def audit_log():
-    """Newest first. A clinic sees events on its own account; a super admin sees everything."""
+    """Newest first, all accounts. Super admin only."""
     page = max(to_int(request.args.get("page"), 1, minimum=1), 1)
     action = clean(request.args.get("action"), 40)
     stmt = db.select(AuditLog).order_by(AuditLog.id.desc())
-    if not g.user.is_super_admin:
-        stmt = stmt.where(AuditLog.owner_id == current_uid())
     if action:
         stmt = stmt.where(AuditLog.action.startswith(action))
     rows = db.session.execute(stmt.limit(AUDIT_PAGE_SIZE + 1).offset((page - 1) * AUDIT_PAGE_SIZE)).scalars().all()
@@ -175,7 +181,6 @@ def users_create():
                 request.form.get("username", ""),
                 request.form.get("password", ""),
                 role=role,
-                email=request.form.get("email"),
                 created_by=g.user,
                 must_change_password=True,
             )
@@ -184,7 +189,7 @@ def users_create():
             flash(f"❌ {exc}")
             return render_template("create_user.html"), 400
         audit.record("admin.user_create", target_type="user", target_id=new_user.id, detail=role)
-        flash("✅ User created. They must choose a new password at first login.")
+        flash("✅ User created. They will be advised to change the temporary password.")
         return redirect(url_for("admin.users"))
     return render_template("create_user.html")
 
@@ -203,7 +208,8 @@ def user_edit(uid: int):
             if new_role not in ROLES:
                 raise ValidationError("Invalid role.")
             active = request.form.get("active") == "on"
-            new_email = normalize_email(request.form.get("new_email"))
+            requested = clean(request.form.get("new_username"), 64)
+            new_username = normalize_username(requested) if requested else user.username
             new_password = (request.form.get("new_password") or "").strip()
 
             if user.id == g.user.id and not active:
@@ -214,13 +220,11 @@ def user_edit(uid: int):
             if losing_super and _active_super_admin_count() <= 1:
                 raise ValidationError("You cannot remove or disable the last active super admin.")
 
-            if new_email and new_email != user.email:
-                clash = db.session.execute(
-                    db.select(User).where(func.lower(User.email) == new_email, User.id != user.id)
-                ).first()
-                if clash:
-                    raise ValidationError("That email is already in use.")
-                user.email = new_email
+            old_username = user.username
+            if new_username != user.username:
+                if db.session.execute(db.select(User).where(User.username == new_username, User.id != user.id)).first():
+                    raise ValidationError("That username is already taken.")
+                user.username = new_username
             if new_password:
                 if user.id == g.user.id:
                     raise ValidationError("Use Settings to change your own password.")
@@ -237,6 +241,8 @@ def user_edit(uid: int):
             if new_role != user.role or active != user.active:
                 user.session_version += 1  # force re-login so role/active changes apply now
             changes = []
+            if new_username != old_username:
+                changes.append(f"username {old_username}->{new_username}")
             if new_role != user.role:
                 changes.append(f"role {user.role}->{new_role}")
             if active != user.active:

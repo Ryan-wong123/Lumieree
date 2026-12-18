@@ -26,7 +26,7 @@
     <tbody>
       {% for e in entries %}
       <tr>
-        <td class="text-nowrap">{{ e.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+        <td class="text-nowrap">{{ e.created_at|sgt('%Y-%m-%d %H:%M:%S') }}</td>
         <td>{{ e.actor_username or '—' }}</td>
         <td><code>{{ e.action }}</code></td>
         <td>{% if e.target_type %}{{ e.target_type }} #{{ e.target_id }}{% else %}—{% endif %}</td>

@@ -25,7 +25,16 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="date" id="selectedDate" value="{{ selected_date }}">
 
-  <table class="table table-bordered table-sm text-center align-middle mt-3" id="appointmentTable">
+  <style>
+    /* Same width as the calendar, no horizontal scrolling: columns share the width equally and every cell is an
+       auto-growing textarea, so long text wraps and the cell gets taller instead of wider. */
+    #appointmentTable { table-layout: fixed; width: 100%; }
+    #appointmentTable th:nth-child(-n+2) { width: 12%; }
+    #appointmentTable th:last-child { width: 3.5rem; }
+    #appointmentTable textarea { resize: none; overflow: hidden; word-break: break-word; padding: .25rem .4rem; }
+  </style>
+  <div class="mt-3">
+  <table class="table table-bordered table-sm text-center align-middle mb-0" id="appointmentTable">
     <thead class="table-light">
       <tr>
         <th>{{ t('patient_name') }}</th>
@@ -42,23 +51,22 @@
       {% if patients|length == 0 %}
         {# Show one empty row by default when no appointments #}
         <tr>
-          <td><input type="text" class="form-control" name="patient_name_1"></td>
-          <td><input type="text" class="form-control" name="contact_1"></td>
+          <td><textarea rows="1" class="form-control form-control-sm" name="patient_name_1"></textarea></td>
+          <td><textarea rows="1" class="form-control form-control-sm" name="contact_1"></textarea></td>
           {% for hour in range(10, 21) %}
-          <td><input type="text" class="form-control" name="slot_1_{{ hour }}"></td>
+          <td><textarea rows="1" class="form-control form-control-sm" name="slot_1_{{ hour }}"></textarea></td>
           {% endfor %}
-          <td></td>
+          <td><button type="button" class="btn btn-sm btn-danger remove-row" aria-label="{{ t('cancel') }}">✖</button></td>
         </tr>
       {% else %}
         {% for patient in patients %}
         {% set row_index = loop.index %}
         <tr>
-          <td><input type="text" class="form-control" name="patient_name_{{ row_index }}" value="{{ patient.name }}"></td>
-          <td><input type="text" class="form-control" name="contact_{{ row_index }}" value="{{ patient.contact }}"></td>
+          <td><textarea rows="1" class="form-control form-control-sm" name="patient_name_{{ row_index }}">{{ patient.name }}</textarea></td>
+          <td><textarea rows="1" class="form-control form-control-sm" name="contact_{{ row_index }}">{{ patient.contact }}</textarea></td>
           {% for hour in range(10, 21) %}
           <td>
-            <input type="text" class="form-control" name="slot_{{ row_index }}_{{ hour }}"
-                   value="{{ appointments.get(patient.name, {}).get(hour|string, '') }}">
+            <textarea rows="1" class="form-control form-control-sm" name="slot_{{ row_index }}_{{ hour }}">{{ appointments.get(patient.name, {}).get(hour|string, '') }}</textarea>
           </td>
           {% endfor %}
           <td>
@@ -69,8 +77,9 @@
       {% endif %}
     </tbody>
   </table>
+  </div>
 
-  <button type="button" id="add-row-btn" class="btn btn-outline-primary">+ {{ t('add_patient') }}</button>
+  <button type="button" id="add-row-btn" class="btn btn-outline-primary mt-3">+ {{ t('add_patient') }}</button>
   <button type="submit" class="btn btn-success mt-3">{{ t('save_appointments') }}</button>
 </form>
 
@@ -151,9 +160,9 @@
   // returned by the server can never inject markup or script.
   function makeCell(name, value) {
     const td = document.createElement('td');
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'form-control';
+    const input = document.createElement('textarea');
+    input.rows = 1;
+    input.className = 'form-control form-control-sm';
     input.name = name;
     if (value) input.value = value;
     td.appendChild(input);
@@ -169,14 +178,18 @@
       tr.appendChild(makeCell(`slot_${index}_${hour}`, value));
     }
     const actions = document.createElement('td');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '✖';
     if (entry && entry.name) {
-      const button = document.createElement('button');
-      button.type = 'button';
+      // Saved appointment: cancelling deletes it on the server.
       button.className = 'btn btn-sm btn-danger cancel-appointment';
       button.dataset.name = entry.name;
-      button.textContent = '✖';
-      actions.appendChild(button);
+    } else {
+      // New, unsaved row: cancelling just removes the row from the form.
+      button.className = 'btn btn-sm btn-danger remove-row';
     }
+    actions.appendChild(button);
     tr.appendChild(actions);
     return tr;
   }
@@ -184,7 +197,26 @@
   function addRow() {
     document.getElementById('appointmentBody').appendChild(makeRow(rowCount, null));
     rowCount++;
+    autosizeAll();
   }
+
+  // Grow each cell vertically to fit its text (single-line cells stay one line tall).
+  function autosize(el) {
+    el.style.height = 'auto';
+    el.style.height = el.scrollHeight + 'px';
+  }
+  function autosizeAll() {
+    document.querySelectorAll('#appointmentBody textarea').forEach(autosize);
+  }
+  document.getElementById('appointmentBody').addEventListener('input', function (event) {
+    if (event.target.matches('textarea')) autosize(event.target);
+  });
+  // Appointments are single-line text: Enter must not add a line break.
+  document.getElementById('appointmentBody').addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && event.target.matches('textarea')) event.preventDefault();
+  });
+  window.addEventListener('resize', autosizeAll);
+  document.addEventListener('DOMContentLoaded', autosizeAll);
 
   function updateTable(data) {
     const tbody = document.getElementById('appointmentBody');
@@ -193,17 +225,35 @@
     const entries = (data && data.patients) || [];
     if (entries.length === 0) {
       tbody.appendChild(makeRow(rowCount++, null));
+      autosizeAll();
       return;
     }
     for (const entry of entries) {
       tbody.appendChild(makeRow(rowCount++, entry));
     }
+    autosizeAll();
   }
 
   document.getElementById('appointmentBody').addEventListener('click', function (event) {
     const button = event.target.closest('.cancel-appointment');
     if (button) cancelAppointment(button, button.dataset.name);
+    const removeButton = event.target.closest('.remove-row');
+    if (removeButton) {
+      removeButton.closest('tr').remove();
+      renumberRows();
+    }
   });
+
+  // The server reads rows 1, 2, 3 … and stops at the first gap, so renumber the inputs after any row is removed.
+  function renumberRows() {
+    const rows = document.querySelectorAll('#appointmentBody tr');
+    rows.forEach(function (tr, i) {
+      tr.querySelectorAll('textarea').forEach(function (input) {
+        input.name = input.name.replace(/^(patient_name|contact|slot)_\d+/, '$1_' + (i + 1));
+      });
+    });
+    rowCount = rows.length + 1;
+  }
 
   function cancelAppointment(button, patientName) {
     const date = document.getElementById("selectedDate").value;
@@ -220,6 +270,7 @@
     }).then(res => {
       if (res.status === 204) {
         button.closest('tr').remove();
+        renumberRows();
         calendar.refetchEvents();
       } else {
         alert("Failed to cancel appointment.");

@@ -19,6 +19,21 @@ bp = Blueprint("auth", __name__)
 # Endpoints reachable without a session.
 OPEN_ENDPOINTS = {"auth.login", "auth.login_mfa", "i18n.switch_language", "health.healthz", "health.readyz", "static"}
 
+# The platform (super admin) account only manages accounts and reads the audit log; every other page redirects to
+# the account list for it.
+SUPER_ADMIN_ENDPOINTS = {
+    "admin.users",
+    "admin.users_create",
+    "admin.user_edit",
+    "admin.user_delete",
+    "admin.audit_log",
+    "auth.settings",
+    "auth.logout",
+    "auth.mfa_start",
+    "auth.mfa_enable",
+    "auth.mfa_disable",
+}
+
 # After the password step, the second factor must be supplied within this time and in at most this many tries.
 MFA_PENDING_SECONDS = 300
 # While two-factor is required but not yet set up, these are the only pages an administrator can reach.
@@ -123,9 +138,8 @@ def init_app(app):
             return None
         if g.user is None:
             return redirect(url_for("auth.login", next=request.full_path.rstrip("?")))
-        if g.user.must_change_password and request.endpoint not in {"auth.settings", "auth.logout"}:
-            flash("Please set a new password to continue.")
-            return redirect(url_for("auth.settings"))
+        if g.user.is_super_admin and request.endpoint not in SUPER_ADMIN_ENDPOINTS:
+            return redirect(url_for("admin.users"))  # platform account: no clinic data pages
         if mfa_enforced_for(g.user) and not g.user.mfa_enabled and request.endpoint not in MFA_SETUP_ENDPOINTS:
             flash("Two-factor authentication is required for administrator accounts. Please set it up to continue.")
             return redirect(url_for("auth.settings"))
@@ -151,7 +165,6 @@ def roles_required(*roles):
     return decorator
 
 
-admin_required = roles_required("admin", "super_admin")
 super_admin_required = roles_required("super_admin")
 
 
@@ -295,22 +308,17 @@ def settings():
     if request.method == "POST":
         events = []
         try:
-            new_email = normalize_email(request.form.get("new_email"))
+            requested = clean(request.form.get("new_username"), 64)
+            new_username = normalize_username(requested) if requested else user.username
+            if new_username == user.username:
+                new_username = None
             new_password = request.form.get("new_password") or ""
-            current_password = request.form.get("current_password") or ""
 
-            if new_email or new_password:
-                if not user.check_password(current_password):
-                    raise ValidationError("Current password is incorrect.")
-
-            if new_email:
-                clash = db.session.execute(
-                    db.select(User).where(func.lower(User.email) == new_email, User.id != user.id)
-                ).first()
-                if clash:
-                    raise ValidationError("That email is already in use.")
-                user.email = new_email
-                events.append("auth.email_changed")
+            if new_username:
+                if db.session.execute(db.select(User).where(User.username == new_username, User.id != user.id)).first():
+                    raise ValidationError("That username is already taken.")
+                user.username = new_username
+                events.append("auth.username_changed")
             if new_password:
                 validate_password(new_password, user.username)
                 user.set_password(new_password)
