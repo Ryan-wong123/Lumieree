@@ -32,7 +32,7 @@ every query is scoped to the logged-in account. Super admins manage accounts but
 | Concern | Choice |
 | --- | --- |
 | Language / framework | Python 3.13, Flask 3.1 (application factory + blueprints) |
-| Database | PostgreSQL 16 via SQLAlchemy 2.0 (`Mapped[]` style) and psycopg 3; Flask-SQLAlchemy 3.1 |
+| Database | PostgreSQL 16 via SQLAlchemy 2.1 (`Mapped[]` style) and psycopg 3; Flask-SQLAlchemy 3.1 |
 | Migrations | Alembic through Flask-Migrate (`migrations/`) |
 | Auth | Server-side accounts in PostgreSQL, Werkzeug scrypt password hashes, signed cookie session, optional TOTP two-factor (RFC 6238, stdlib; QR codes via `segno`) |
 | CSRF / rate limiting | Flask-WTF `CSRFProtect`; Flask-Limiter (in-memory storage) |
@@ -67,7 +67,7 @@ lumieree/
     admin.py                 Dashboard, CSV exports, audit log viewer, super-admin user management (incl. 2FA reset)
 templates/                   Jinja2 pages (layout.html + one template per page, error.html)
 migrations/                  Alembic environment and versions/
-tests/                       pytest suite (auth, authorization, tenant isolation, features, security hardening, legacy import, docs)
+tests/                       pytest suite (auth, authorization, tenant isolation, features, security hardening, docs)
 scripts/backup-loop.sh     Daily `pg_dump` loop run by the compose `backup` service (own-Wi-Fi deployment)
 scripts/setup-clinic-pc.ps1, scripts/start-lumieree.ps1, Setup-Clinic-PC.bat  One-click Windows host set-up (firewall, power, sign-in task, `.env`) and the sign-in start-up script
 scripts/uninstall-clinic-pc.ps1, Uninstall-Clinic-PC.bat  Reverts the set-up: removes the sign-in task and firewall rule, runs `docker compose down`, restores the saved sleep timeouts (never deletes data)
@@ -107,7 +107,7 @@ All routes except those marked *public* require a logged-in, active account. `PO
 | `/` | GET | user | Redirect to the patient list |
 | `/login` | GET, POST | public | Sign in (rate limited, generic error message; audited) |
 | `/login/mfa` | GET, POST | public | Second step for accounts with two-factor: TOTP or one-time recovery code (needs a pending password step) |
-| `/logout` | GET | public | Clear the session |
+| `/logout` | GET | user | Clear the session (a signed-out visitor is redirected to `/login`) |
 | `/settings` | GET, POST | user | Change own e-mail / password (current password required); two-factor status and set-up |
 | `/settings/mfa/start` | POST | user | Begin two-factor set-up (new secret kept in the session until confirmed) |
 | `/settings/mfa/enable` | POST | user | Confirm with a code, turn two-factor on, show recovery codes once |
@@ -175,9 +175,9 @@ erDiagram
 | `users` | `username` (unique, lower-case), `email` (unique, optional), `password_hash` (scrypt), `role` ∈ {`staff`,`admin`,`super_admin`}, `active`, `must_change_password`, `session_version`, `created_by_id`, `last_login_at`, `totp_secret`, `mfa_enabled`, `mfa_last_step` (blocks code re-use), `mfa_backup_codes` (JSONB list of SHA-256 hashes) |
 | `audit_log` | Append-only: `created_at`, `actor_id` and `owner_id` (both SET NULL on user delete), `actor_username`, `action` (e.g. `auth.login`, `patient.view`, `patient.export`), `target_type`, `target_id`, `detail`, `ip`; indexes `(owner_id, created_at)`, `created_at`, `action`. The app never updates or deletes rows |
 | `patients` | `owner_id`, `name`, `nric`, `dob`, `gender`, `contact`, `email`, `address`, `conditions` (JSONB: condition → Yes/No), `taking_western_medicine`, `western_medicine_duration`, `other_conditions`, `drug_allergies`, `last_visit_at`; index `(owner_id, name)`, `(owner_id, nric)` |
-| `visits` | `owner_id`, `patient_id` (CASCADE), `date`, `condition`, `notes`, `discharge_advice`, `status` ∈ {`draft`,`confirmed`}, `prescribed_meds` (JSONB snapshot), `services` (JSONB snapshot of name + amount), `consultation_fee` (Numeric(10,2), default 0, set from the visit form), `created_at`; index `(owner_id, date)` |
-| `medicines` | `owner_id`, `sku_id` (unique per owner), `name`, `english_name`, `company`, `type` (`pills`/`grams`/`bottle`/legacy values), `barcode`, `price` NUMERIC(10,2) ≥ 0, `stock` ≥ 0, `expiry_date`; one row per batch |
-| `front_desk_queue` | `owner_id`, `patient_id` and `visit_id` (SET NULL), `items` (JSONB snapshot), `status` ∈ {`waiting`,`completed`}, `stock_deducted`, `visit_snapshot` (JSONB, nullable: services + consultation fee copied when the visit of a completed entry is deleted), `created_at` |
+| `visits` | `owner_id`, `patient_id` (CASCADE), `date`, `condition`, `notes`, `discharge_advice`, `status` ∈ {`draft`,`confirmed`}, `prescribed_meds` (JSONB snapshot), `services` (JSONB snapshot of name + amount), `consultation_fee` (Numeric(10,2), default 0, set from the visit form), `created_at`; indexes `(owner_id, date)`, `(patient_id)` |
+| `medicines` | `owner_id`, `sku_id` (unique per owner: `uq_medicines_owner_sku`), `name`, `english_name`, `company`, `type` (`pills`/`grams`/`bottle`/legacy values), `barcode`, `price` NUMERIC(10,2) ≥ 0, `stock` ≥ 0, `expiry_date`; indexes `(owner_id, name)`, `(owner_id, barcode)`; one row per batch |
+| `front_desk_queue` | `owner_id`, `patient_id` and `visit_id` (SET NULL), `items` (JSONB snapshot), `status` ∈ {`waiting`,`completed`}, `stock_deducted`, `visit_snapshot` (JSONB, nullable: services + consultation fee copied when the visit of a completed entry is deleted), `created_at`; index `(owner_id, status, created_at)` |
 | `appointments` | `owner_id`, `date`, `patient_name`, `contact`, `slots` (JSONB hour → text, hours 10–20); index `(owner_id, date)` |
 
 Rules:
@@ -199,8 +199,8 @@ Rules:
 | CSRF | Flask-WTF on all unsafe methods; state-changing GET routes were converted to POST |
 | XSS | Jinja autoescape; DOM APIs instead of string-built HTML in the appointments page; CSP `script-src` has no `'unsafe-inline'`: inline scripts need the per-request nonce and inline event handlers are not used (`data-*` attributes instead); `font-src` also allows `data:` because FullCalendar embeds its prev/next icon font that way; `tests/test_security_hardening.py` scans templates for violations |
 | Tampered third-party assets | No CDN at runtime: libraries are vendored in `static/vendor/` and served same-origin, so the CSP allows no external hosts; the CI test still fails if any template loads an external `<script>` / `<link>` without a Subresource Integrity hash |
-| Stolen password | TOTP second factor, **mandatory for `admin` and `super_admin` accounts** (`REQUIRE_MFA_FOR_ADMINS`, on by default in production: until it is set up they can only reach Settings and Logout, and they cannot turn it off) and optional for staff (30 s step, ±1 step drift, each code usable once), 8 single-use recovery codes stored as hashes, 5-minute / 5-try pending login, rate limits, super-admin reset path and the `flask reset-mfa` break-glass command; enabling or disabling signs out other browsers |
-| No accountability / forensics | `audit_log` records sign-ins (success, failure, 2FA), password / e-mail / 2FA changes, patient view / create / update / export / erase, receipts, CSV exports and user management with actor, tenant and IP; the viewer is tenant-scoped |
+| Stolen password | TOTP second factor, **optional for every account** (a user turns it on in Settings; an operator can force it for administrators with `REQUIRE_MFA_FOR_ADMINS`, which is off unless `APP_ENV=production`) (30 s step, ±1 step drift, each code usable once), 8 single-use recovery codes stored as hashes, 5-minute / 5-try pending login, rate limits, super-admin reset path and the `flask reset-mfa` break-glass command; enabling or disabling signs out other browsers |
+| No accountability / forensics | `audit_log` records sign-ins (success, failure, 2FA), password / e-mail / 2FA changes, patient view / create / update / export / erase, visit create / update / delete, receipts, CSV exports and user management with actor, tenant and IP; the viewer is tenant-scoped |
 | Compromised CI / supply chain | Branch protection on `main` (pull request + passing checks) makes "merged" mean "reviewed and green"; Trivy and actions pinned to commit SHAs limit what CI itself runs; CI holds no cloud credentials and does not deploy |
 | Data-subject requests | `/patients/<id>/export.json` (access) and `/patients/delete/<id>` (erasure incl. visits), both audited |
 | Mass assignment | Explicit field whitelists per form (`_patient_from_form`, `_medicine_from_form`) |
@@ -213,11 +213,11 @@ Rules:
 | Container | Non-root UID 10001, Debian security updates applied, pip / setuptools removed from the runtime image |
 
 Known gaps (tracked in PRD §10): `style-src` still allows `'unsafe-inline'` (templates use style attributes); the
-TOTP secret is stored unencrypted in PostgreSQL (the database volume is encrypted at rest; encrypting the column would
+TOTP secret is stored unencrypted in PostgreSQL (encrypting the column would
 tie it to a key that must survive `SECRET_KEY` rotation); the audit log has no retention policy or off-database copy;
 erasing a patient removes appointment entries by name (and contact number when both sides have one), which is a
-heuristic because appointments are free text not linked to patients
-(no per-IP lock-out, and a sustained attack sends an e-mail every 5 minutes); no per-clinic multi-user tenancy.
+heuristic because appointments are free text not linked to patients;
+there is no per-IP lock-out; no per-clinic multi-user tenancy.
 
 ## 8. Configuration reference
 
@@ -235,7 +235,7 @@ Environment variables read by the application (defaults in `lumieree/config.py`)
 | `LOGIN_RATE_LIMIT` | `10 per minute;60 per hour` | Limit on `POST /login` per client IP |
 | `TRUSTED_PROXY_COUNT` | `0` | Number of reverse proxies in front of the app |
 | `MIN_PASSWORD_LENGTH` | `12` | Password policy |
-| `REQUIRE_MFA_FOR_ADMINS` | `true` in production, else `false` | Administrators (`admin`, `super_admin`) must have two-factor authentication on |
+| `REQUIRE_MFA_FOR_ADMINS` | `true` in production, else `false` | Force two-factor for administrators (`admin`, `super_admin`); when off, two-factor is optional and only active once a user enables it in Settings |
 | `CLINIC_NAME`, `CLINIC_NAME_ZH`, `CLINIC_REG_NO`, `CLINIC_ADDRESS` | Harmony TCM values | Receipt header text |
 | `FONT_DIR` | – | Directory with `NotoSansCJKsc-Regular.otf` / `-Bold.otf` (optional) |
 | `LOG_LEVEL` | `INFO` | Root log level |
@@ -278,13 +278,12 @@ endpoint or tracing yet (PRD §10).
   the audit log, CSP nonce / SRI, patient export and erasure, and docs/code consistency.
 * CI (`.github/workflows/ci.yml`): `ruff check` + `ruff format --check`, `pytest` on PostgreSQL, a migration
   round-trip (`upgrade` → `check` → `downgrade base` → `upgrade`), the docs-sync gate on pull requests, a Trivy
-  filesystem scan (dependencies, secrets, Dockerfile misconfiguration; fails on fixable HIGH/CRITICAL;
-  reviewed exceptions live in `.trivyignore.yaml`, each with a reason),
+  filesystem scan (dependencies, secrets, Dockerfile misconfiguration; fails on fixable HIGH/CRITICAL),
   and a container image build with a Trivy image scan (nothing is published). GitHub Actions are pinned to commit SHAs and the Dockerfile and CI
   PostgreSQL base images to digests; `.github/dependabot.yml` opens weekly update PRs (one grouped PR for all pip packages, Actions, Docker; the Docker rule ignores Python minor/major version bumps so the image stays on `python:3.13-slim`).
 * CI only tests and scans (code, dependencies, secrets, Dockerfile and the built image); it publishes and deploys nothing.
 
-## 13. Decision log
+## 12. Decision log
 
 | Decision | Rationale |
 | --- | --- |
@@ -294,17 +293,17 @@ endpoint or tracing yet (PRD §10).
 | Roles: dashboard/exports need `admin`; user management needs `super_admin` | The original `/admin` area was reachable by everyone; the unused `require_admin` helper showed the intent |
 | Removed the unreachable `/prescriptions/create` and `/receipt/<prescription_id>` routes | Template never existed; flow replaced by visits → front desk queue |
 | TOTP implemented with the standard library; QR codes via `segno` | RFC 6238 is ~40 lines and avoids a heavy dependency; `segno` is pure Python with no dependencies |
-| TOTP secrets stored unencrypted in the database | An encryption key would have to survive `SECRET_KEY` rotation and live next to the database credentials anyway; revisit with a KMS-backed key |
-| Two-factor optional per account, not enforced | Avoids locking out existing users; a super admin can reset it. Enforcement for admins is a roadmap item |
+| TOTP secrets stored unencrypted in the database | An encryption key would have to survive `SECRET_KEY` rotation and live next to the database credentials anyway; revisit with a managed key |
+| Two-factor optional per account | Avoids locking out users; it is only active once a user enables it in Settings. A locked-out user can be reset by a super admin or with the `flask reset-mfa` break-glass command. Forcing it for administrators is possible through `REQUIRE_MFA_FOR_ADMINS` (off unless `APP_ENV=production`) |
 | Audit log in PostgreSQL, append-only by convention, `SET NULL` foreign keys | Survives user deletion without a separate service; the attempted name of an unknown user is never stored |
 | CSP nonces instead of extracting all inline scripts | Smallest change that removes `'unsafe-inline'` from `script-src`; inline handlers replaced by `data-*` attributes |
-| Two-factor mandatory for administrators, with `flask reset-mfa` as break-glass | An administrator account is the highest-value target; enforcement is a setting (`REQUIRE_MFA_FOR_ADMINS`) and a locked-out admin can always be reset by another super admin or through the CLI over Session Manager |
 | Appointment entries are erased by name (+ contact) | Appointments are free text with no link to patients; matching on name, and on the contact number when both sides have one, avoids deleting a different person's booking while still removing the erased patient's |
 
-## 14. Change log
+## 13. Change log
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | Docs audit: SQLAlchemy 2.1; `/logout` access is `user`; index lists completed; removed the `.trivyignore.yaml` and "legacy import" statements; two-factor described as optional (`REQUIRE_MFA_FOR_ADMINS` is only an operator switch); removed the failed-login e-mail and encrypted-volume statements and the Session Manager / KMS wording; audit events list visit create / update / delete; section numbering fixed (decision log §12, change log §13) |
 | 2026-12-18 | Visit form: Services Rendered name is a text input (the `SERVICE_CATALOG` list is still passed to the template but no longer used there) |
 | 2026-12-18 | Visit form: each medicine table shows its own live subtotal (client-side only) |
 | 2026-12-18 | Visit form: three medicine tables (pills / grams / bottle) each post `med_*` rows with a hidden `med_dosage`; no server change |
