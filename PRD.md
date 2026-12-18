@@ -65,7 +65,7 @@ only to the account that created them. Deleting an account deletes all of its da
 | ID | Requirement |
 | --- | --- |
 | AUTH-1 | Sign in with username + password; one generic error for wrong password, unknown user or disabled account |
-| AUTH-2 | Passwords ≥ 12 characters, stored as salted scrypt hashes; users may change e-mail / password in Settings after confirming the current password |
+| AUTH-2 | Passwords ≥ 12 characters, stored as salted scrypt hashes; users may change their username (login name, unique, stored lower-case) and password in Settings (no current-password prompt); the e-mail is no longer editable there (a super admin can still edit it) |
 | AUTH-3 | Login attempts are rate limited per client IP |
 | AUTH-4 | Sessions last 8 hours; deactivation, role change or password change takes effect immediately |
 | AUTH-5 | Accounts created by a super admin must change the temporary password at first login |
@@ -95,7 +95,7 @@ only to the account that created them. Deleting an account deletes all of its da
 
 | ID | Requirement |
 | --- | --- |
-| AUD-1 | The system records sign-ins (success, failure, second-factor failure, recovery-code use), logouts, password / e-mail / two-factor changes, patient view / create / update / export / erase, visit create / update / delete, receipt views and PDFs, CSV exports, and account management, each with who, when, which record and the client IP |
+| AUD-1 | The system records sign-ins (success, failure, second-factor failure, recovery-code use), logouts, password / username / two-factor changes, patient view / create / update / export / erase, visit create / update / delete, receipt views and PDFs, CSV exports, and account management, each with who, when, which record and the client IP |
 | AUD-2 | Admins read the log at **Audit Log** (newest first, filter by event prefix, paged). A clinic sees events on its own account; a super admin sees all |
 | AUD-3 | Entries cannot be edited or deleted through the application and survive deletion of the user who caused them. The name typed for an unknown user is never stored |
 
@@ -226,6 +226,8 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | AUTH-2: Settings no longer asks for the current password when changing username or password (turning two-factor off still does) |
+| 2026-12-18 | AUTH-2, AUD-1: the Settings page edits the username instead of the e-mail (current password required); audit event `auth.username_changed` replaces `auth.email_changed` |
 | 2026-12-18 | Docs audit: VIS-4 now says out-of-stock medicines are not suggested; AUD-1 lists visit create / update / delete; AUD-4 (already removed) row dropped; AUTH-13 and §9 now say two-factor is optional (enforcement only via `REQUIRE_MFA_FOR_ADMINS`); §5 Privacy no longer requires TLS or encrypted backups; requirement rows reordered |
 | 2026-12-18 | VIS-1: the Services Rendered name is a free-text input instead of a dropdown of the service catalogue |
 | 2026-12-18 | VIS-4: per-unit medicine subtotals under each of the pills / grams / bottle tables; the Subtotal (Medicines) line is their sum |

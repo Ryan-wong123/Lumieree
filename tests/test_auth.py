@@ -83,11 +83,9 @@ def test_passwords_are_hashed(app, users):
     assert users["a"].password_hash.startswith(("scrypt:", "pbkdf2:"))
 
 
-def test_settings_password_change_requires_current_password(login_as, users):
+def test_settings_password_change(login_as, users):
     b = login_as("a")
-    resp = b.post("/settings", {"new_password": "a brand new password", "current_password": "nope"})
-    assert "Current password is incorrect" in resp.get_data(as_text=True)
-    resp = b.post("/settings", {"new_password": "a brand new password", "current_password": PASSWORD})
+    resp = b.post("/settings", {"new_password": "a brand new password"})
     assert "Account updated" in resp.get_data(as_text=True)
     assert db.session.get(User, users["a"].id).check_password("a brand new password")
     assert b.get("/patients").status_code == 200  # still logged in on this browser
@@ -113,3 +111,16 @@ def test_login_is_rate_limited(app, users, browser):
     statuses = [browser.login("clinic-a", "wrong-password-123").status_code for _ in range(5)]
     assert statuses[:3] == [200, 200, 200]
     assert 429 in statuses
+
+
+def test_settings_username_change(login_as, users):
+    b = login_as("b")
+    # a taken username is refused
+    b.post("/settings", {"new_username": users["a"].username})
+    db.session.expire_all()
+    assert db.session.get(User, users["b"].id).username == users["b"].username
+    # valid change (stored lower-case) keeps the session signed in
+    b.post("/settings", {"new_username": "Renamed.User"})
+    db.session.expire_all()
+    assert db.session.get(User, users["b"].id).username == "renamed.user"
+    assert b.get("/patients").status_code == 200
