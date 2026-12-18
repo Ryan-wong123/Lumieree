@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from decimal import Decimal
 from itertools import zip_longest
 
-from flask import Blueprint, Response, flash, json, redirect, render_template, request, url_for
+from flask import Blueprint, current_app, flash, redirect, render_template, request, send_file, url_for
 from sqlalchemy import func, or_
 
 from .. import audit
 from ..auth import current_uid
 from ..extensions import db
 from ..models import CONDITION_FIELDS, Appointment, Medicine, Patient, QueueItem, Visit
+from ..patient_pdf import build_patient_pdf
 from ..translations import SERVICE_CATALOG
 from ..utils import ValidationError, clean, parse_date, to_decimal, to_int, today
+from .receipts import _cjk_fonts
 
 bp = Blueprint("patients", __name__)
 
@@ -157,9 +160,9 @@ def delete_patient(patient_id: int):
     return redirect(url_for("patients.list_patients"))
 
 
-@bp.get("/patients/<int:patient_id>/export.json")
+@bp.get("/patients/<int:patient_id>/export.pdf")
 def export_patient(patient_id: int):
-    """Everything held about one patient (data-access request): their record and all visits, as JSON."""
+    """Everything held about one patient (data-access request): their record and all visits, as a readable PDF."""
     patient = Patient.get_owned(current_uid(), patient_id)
     if patient is None:
         flash("❌ Patient not found.")
@@ -169,17 +172,12 @@ def export_patient(patient_id: int):
         .where(Visit.owner_id == current_uid(), Visit.patient_id == patient.id)
         .order_by(Visit.date, Visit.id)
     ).scalars()
-    payload = {
-        "exported_at": datetime.now(UTC).isoformat(),
-        "patient": patient.to_dict(),
-        "visits": [v.to_dict() for v in visits],
-    }
-    audit.record("patient.export", target_type="patient", target_id=patient.id)
-    return Response(
-        json.dumps(payload, ensure_ascii=False, indent=2),
-        mimetype="application/json",
-        headers={"Content-Disposition": f"attachment; filename=patient-{patient.id}.json"},
+    pdf = build_patient_pdf(
+        patient.to_dict(), [v.to_dict() for v in visits], current_app.config["CLINIC_NAME"], _cjk_fonts()
     )
+    audit.record("patient.export", target_type="patient", target_id=patient.id)
+    safe_name = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", patient.name or "").strip() or "patient"
+    return send_file(pdf, as_attachment=True, download_name=f"{safe_name}.pdf", mimetype="application/pdf")
 
 
 # ---------------------------------------------------------------------- visits

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import io
 import os
-from datetime import datetime
 from decimal import Decimal
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, url_for
@@ -22,7 +21,7 @@ from .. import audit
 from ..auth import current_uid
 from ..extensions import db
 from ..models import QueueItem, Visit
-from ..utils import clean, to_decimal, to_int
+from ..utils import clean, now_sgt, to_decimal, to_int
 from .front_desk import _find_medicine
 
 bp = Blueprint("receipts", __name__)
@@ -163,7 +162,7 @@ def generate_receipt_pdf():
 
     cn_regular, cn_bold = _cjk_fonts()
     cfg = current_app.config
-    now = datetime.now()
+    now = now_sgt()
     bill_no = now.strftime("%Y%m%d%H%M%S")
 
     buffer = io.BytesIO()

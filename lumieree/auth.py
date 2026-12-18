@@ -19,6 +19,21 @@ bp = Blueprint("auth", __name__)
 # Endpoints reachable without a session.
 OPEN_ENDPOINTS = {"auth.login", "auth.login_mfa", "i18n.switch_language", "health.healthz", "health.readyz", "static"}
 
+# The platform (super admin) account only manages accounts and reads the audit log; every other page redirects to
+# the account list for it.
+SUPER_ADMIN_ENDPOINTS = {
+    "admin.users",
+    "admin.users_create",
+    "admin.user_edit",
+    "admin.user_delete",
+    "admin.audit_log",
+    "auth.settings",
+    "auth.logout",
+    "auth.mfa_start",
+    "auth.mfa_enable",
+    "auth.mfa_disable",
+}
+
 # After the password step, the second factor must be supplied within this time and in at most this many tries.
 MFA_PENDING_SECONDS = 300
 # While two-factor is required but not yet set up, these are the only pages an administrator can reach.
@@ -123,6 +138,8 @@ def init_app(app):
             return None
         if g.user is None:
             return redirect(url_for("auth.login", next=request.full_path.rstrip("?")))
+        if g.user.is_super_admin and request.endpoint not in SUPER_ADMIN_ENDPOINTS:
+            return redirect(url_for("admin.users"))  # platform account: no clinic data pages
         if mfa_enforced_for(g.user) and not g.user.mfa_enabled and request.endpoint not in MFA_SETUP_ENDPOINTS:
             flash("Two-factor authentication is required for administrator accounts. Please set it up to continue.")
             return redirect(url_for("auth.settings"))
@@ -148,7 +165,6 @@ def roles_required(*roles):
     return decorator
 
 
-admin_required = roles_required("admin", "super_admin")
 super_admin_required = roles_required("super_admin")
 
 

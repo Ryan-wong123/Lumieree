@@ -54,7 +54,7 @@ Whenever you change the codebase, update the documentation **in the same change 
 * **Security rules**: all state-changing routes are `POST` with CSRF (`<input name="csrf_token" value="{{ csrf_token() }}">`
   in forms; `X-CSRFToken` header for `fetch`). No secrets in the repo, no `debug=True`, no `|safe` on user data,
   no string-built HTML in JS (use DOM APIs), no raw SQL string formatting. Redirect targets must pass `is_safe_next`.
-  Role checks use `@admin_required` / `@super_admin_required`; authentication is enforced globally in
+  Role checks use `@super_admin_required`; authentication is enforced globally in
   `auth._load_user`.
 * **Validation**: use `utils.clean/to_int/to_decimal/parse_date`; invalid input must produce a flash message and a
   400/redirect, never a 500.

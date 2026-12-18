@@ -51,6 +51,7 @@ lumieree/
   config.py                  Environment-driven Config / TestingConfig and production safety checks
   extensions.py              db, migrate, csrf, limiter singletons (timestamptz type map)
   models.py                  SQLAlchemy models + tenant-scoping helpers
+  patient_pdf.py             build_patient_pdf(): readable PDF of one patient's record and visits (ReportLab platypus)
   auth.py                    Login (+ second factor), logout, settings, MFA setup/disable, session loading, role decorators, user creation/validation
   audit.py                   record(): append-only audit trail (who, what, which record, from which IP)
   mfa.py                     TOTP (RFC 6238) and single-use recovery codes, standard library only
@@ -60,7 +61,7 @@ lumieree/
   blueprints/
     health.py                /healthz, /readyz
     inventory.py             Medicines CRUD, stock adjustment, CSV import
-    patients.py              Patients CRUD, visits (drafts, confirmation, queue hand-off), per-patient JSON export
+    patients.py              Patients CRUD, visits (drafts, confirmation, queue hand-off), per-patient PDF export
     front_desk.py            Dispensing queue: complete (deduct stock) / void (restore stock)
     receipts.py              Receipt page and server-priced PDF
     appointments.py          Day-by-day appointment grid and calendar counts
@@ -90,7 +91,7 @@ Dockerfile, docker-compose.yml, .dockerignore
 4. **CSRF** (Flask-WTF) validates the token on every non-safe method. Forms carry `csrf_token`; `fetch` calls send
    `X-CSRFToken` read from `<meta name="csrf-token">`.
 5. **Rate limiting** applies to `POST /login`, `POST /login/mfa` and the MFA enable/disable routes (`LOGIN_RATE_LIMIT`).
-6. The view runs. Role checks use `@admin_required` / `@super_admin_required`; data access always goes through
+6. The view runs. Role checks use `@super_admin_required`; a super admin session is confined to `SUPER_ADMIN_ENDPOINTS` (other pages redirect to `/admin/users`); data access always goes through
    `Model.owned_by(owner_id)` / `Model.get_owned(owner_id, id)`.
 7. `after_request` adds security headers (CSP with a per-request nonce, `X-Frame-Options: DENY`, `nosniff`,
    `Referrer-Policy`, `Permissions-Policy`, HSTS in production, `Cache-Control: no-store` for non-static responses).
@@ -120,7 +121,7 @@ All routes except those marked *public* require a logged-in, active account. `PO
 | `/patients/edit/<int:patient_id>` | GET, POST | user | Edit patient (whitelisted fields) |
 | `/patients/delete/<int:patient_id>` | POST | user | Erase patient and their visits (audited) |
 | `/patients/<int:patient_id>/visits/<int:visit_id>/delete` | POST | user | Delete one past visit (audited `visit.delete`); its waiting queue entry is deleted, a completed one is kept with a snapshot of the visit's charges |
-| `/patients/<int:patient_id>/export.json` | GET | user | Download everything held about one patient (record + visits) as JSON (audited) |
+| `/patients/<int:patient_id>/export.pdf` | GET | user | Download everything held about one patient (record + visits, drafts marked) as a readable PDF named after the patient (audited) |
 | `/patients/<int:patient_id>/visits` | GET, POST | user | Visit history (view is audited); save draft / confirm visit; `?edit=<id>` / `visit_id` edits a confirmed past visit |
 | `/inventory` | GET | user | List / search medicines |
 | `/inventory/add` | GET, POST | user | Create medicine |
@@ -140,10 +141,10 @@ All routes except those marked *public* require a logged-in, active account. `PO
 | `/appointments/delete` | POST | user | Cancel one patient's appointment (204) |
 | `/appointments/json` | GET | user | JSON for one day |
 | `/appointments/event_counts` | GET | user | JSON booking counts for the calendar |
-| `/admin/dashboard` | GET | admin | Counts, visits in a date range, low stock, recent orders |
-| `/admin/export/visits.csv` | GET | admin | Visits export (formula-safe) |
-| `/admin/export/queue.csv` | GET | admin | Queue export (formula-safe) |
-| `/admin/audit` | GET | admin | Audit log, newest first, filter by event prefix, paged; a clinic sees its own account, a super admin sees all |
+| `/admin/dashboard` | GET | user | Counts, visits and completed orders in a date range (Singapore days; latest 5 per list shown, rest behind a View all button), low stock |
+| `/admin/export/visits.csv` | GET | user | Visits export (formula-safe) |
+| `/admin/export/queue.csv` | GET | user | Queue export (formula-safe) |
+| `/admin/audit` | GET | super admin | Audit log of all accounts, newest first, filter by event prefix, paged |
 | `/admin/users` | GET | super admin | Account list |
 | `/admin/users/create` | GET, POST | super admin | Create `staff`/`admin` account (temporary password) |
 | `/admin/users/<int:uid>/edit` | GET, POST | super admin | Role, active flag, username, reset password, reset two-factor |
@@ -183,7 +184,7 @@ erDiagram
 Rules:
 
 * All `owner_id` foreign keys use `ON DELETE CASCADE`, so deleting an account removes its data in one statement.
-* Timestamps are `timestamptz`; money is `NUMERIC`; check constraints enforce non-negative price/stock and the
+* Timestamps are `timestamptz` stored in UTC; `utils.SGT` / `now_sgt()` / `today()` / `to_sgt()` and the `sgt` Jinja filter turn them into Singapore time (UTC+8, a fixed offset, no tz database needed) for date boundaries and display; money is `NUMERIC`; check constraints enforce non-negative price/stock and the
   status/role vocabularies.
 * Prescription lines and services are **snapshots** (JSONB) so historical visits and receipts do not change when the
   catalogue changes. Receipt *prices*, however, are recomputed from current medicine prices at print time.
@@ -202,7 +203,7 @@ Rules:
 | Stolen password | TOTP second factor, **optional for every account** (a user turns it on in Settings; an operator can force it for administrators with `REQUIRE_MFA_FOR_ADMINS`, which is off unless `APP_ENV=production`) (30 s step, ±1 step drift, each code usable once), 8 single-use recovery codes stored as hashes, 5-minute / 5-try pending login, rate limits, super-admin reset path and the `flask reset-mfa` break-glass command; enabling or disabling signs out other browsers |
 | No accountability / forensics | `audit_log` records sign-ins (success, failure, 2FA), password / username / 2FA changes, patient view / create / update / export / erase, visit create / update / delete, receipts, CSV exports and user management with actor, tenant and IP; the viewer is tenant-scoped |
 | Compromised CI / supply chain | Branch protection on `main` (pull request + passing checks) makes "merged" mean "reviewed and green"; Trivy and actions pinned to commit SHAs limit what CI itself runs; CI holds no cloud credentials and does not deploy |
-| Data-subject requests | `/patients/<id>/export.json` (access) and `/patients/delete/<id>` (erasure incl. visits), both audited |
+| Data-subject requests | `/patients/<id>/export.pdf` (access) and `/patients/delete/<id>` (erasure incl. visits), both audited |
 | Mass assignment | Explicit field whitelists per form (`_patient_from_form`, `_medicine_from_form`) |
 | Open redirect | `is_safe_next()` for `next` parameters |
 | CSV / formula injection | `csv_safe()` on exports; import limited to 2 MB / 5000 rows; import headers matched case-insensitively, text after a `/` ignored |
@@ -290,7 +291,7 @@ endpoint or tracing yet (PRD §10).
 | Keep server-rendered Flask + Jinja | Smallest change that satisfies the product; no SPA rewrite needed |
 | Tenant = user account (`owner_id`) | Preserves the existing data model; multi-user clinics are future work |
 | JSONB snapshots for visit meds/services and queue items | Matches the original document shape; histories stay immutable |
-| Roles: dashboard/exports need `admin`; user management needs `super_admin` | The original `/admin` area was reachable by everyone; the unused `require_admin` helper showed the intent |
+| Roles: user management and the audit log need `super_admin`; the dashboard/exports are open to clinic accounts; a super admin cannot open clinic pages | The platform operator should not browse clinic patient data; the dashboard is a clinic feature (`admin` and `staff` are now equivalent apart from the optional two-factor switch) |
 | Removed the unreachable `/prescriptions/create` and `/receipt/<prescription_id>` routes | Template never existed; flow replaced by visits → front desk queue |
 | TOTP implemented with the standard library; QR codes via `segno` | RFC 6238 is ~40 lines and avoids a heavy dependency; `segno` is pure Python with no dependencies |
 | TOTP secrets stored unencrypted in the database | An encryption key would have to survive `SECRET_KEY` rotation and live next to the database credentials anyway; revisit with a managed key |
@@ -303,6 +304,11 @@ endpoint or tracing yet (PRD §10).
 
 | Date | Change |
 | --- | --- |
+| 2026-12-19 | Singapore time everywhere: `utils.SGT`, `now_sgt()`, `to_sgt()`, `sgt` template filter; `today()`, the visit form's default date, receipt / patient-PDF dates, CSV and audit times and the dashboard periods use it; audit column label now `Time (SGT)`; dashboard lists show 5 rows with a View all / Show less toggle |
+| 2026-12-19 | `/admin/dashboard` filters completed queue items by `created_at` within the selected days and no longer limits them to five; `/patients/<id>/export.pdf` downloads as `<patient name>.pdf` (invalid filename characters replaced) |
+| 2026-12-19 | Patient export is now a readable PDF: route renamed `/patients/<id>/export.json` -> `/patients/<id>/export.pdf`, new module `lumieree/patient_pdf.py` (CJK-safe fonts shared with the receipt) |
+| 2026-12-19 | `/admin/users/create` no longer reads or stores an e-mail (new accounts have none) |
+| 2026-12-19 | Access: super admin limited to `SUPER_ADMIN_ENDPOINTS` (auth.py); `/admin/audit` is super-admin only and shows all accounts; `/admin/dashboard` and the CSV exports lose `@admin_required` (every clinic account); `admin_required` removed; nav shows the Admin tab to clinic users and Audit Log only to the super admin |
 | 2026-12-19 | `must_change_password` no longer confines the user to `/settings` (`auth._load_user`); `layout.html` shows a warning banner while it is set |
 | 2026-12-18 | `/admin/users/<uid>/edit` changes the username (unique, lower-case; recorded in the `admin.user_update` detail) instead of the e-mail |
 | 2026-12-18 | `/settings` no longer requires the current password for username / password changes (`/settings/mfa/disable` still does) |
