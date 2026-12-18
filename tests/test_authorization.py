@@ -59,3 +59,18 @@ def test_deleting_a_user_removes_their_data(app, users, login_as):
     b = login_as("root")
     b.post(f"/admin/users/{users['b'].id}/delete")
     assert db.session.execute(db.select(Patient)).first() is None
+
+
+def test_super_admin_can_rename_a_user(users, login_as):
+    root = login_as("root")
+    html = root.get(f"/admin/users/{users['a'].id}/edit").get_data(as_text=True)
+    assert 'name="new_username"' in html and 'name="new_email"' not in html
+    # a taken name is refused, a valid one is stored lower-case
+    root.post(
+        f"/admin/users/{users['a'].id}/edit", {"role": "admin", "active": "on", "new_username": users["b"].username}
+    )
+    db.session.expire_all()
+    assert db.session.get(User, users["a"].id).username == users["a"].username
+    root.post(f"/admin/users/{users['a'].id}/edit", {"role": "admin", "active": "on", "new_username": "New.Name"})
+    db.session.expire_all()
+    assert db.session.get(User, users["a"].id).username == "new.name"

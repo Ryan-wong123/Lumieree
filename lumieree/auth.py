@@ -123,9 +123,6 @@ def init_app(app):
             return None
         if g.user is None:
             return redirect(url_for("auth.login", next=request.full_path.rstrip("?")))
-        if g.user.must_change_password and request.endpoint not in {"auth.settings", "auth.logout"}:
-            flash("Please set a new password to continue.")
-            return redirect(url_for("auth.settings"))
         if mfa_enforced_for(g.user) and not g.user.mfa_enabled and request.endpoint not in MFA_SETUP_ENDPOINTS:
             flash("Two-factor authentication is required for administrator accounts. Please set it up to continue.")
             return redirect(url_for("auth.settings"))

@@ -55,8 +55,8 @@ only to the account that created them. Deleting an account deletes all of its da
 3. **Inventory.** Add medicines/batches, edit, adjust stock, import a CSV, scan or type a barcode.
 4. **Scheduling.** Pick a date on the calendar, fill the hourly grid (10:00–20:00), save; colours show how busy each day is.
 5. **Management.** Admin reviews the dashboard (visits in a date range, low stock, recent orders) and exports CSVs.
-6. **Platform operations.** Super admin creates clinic accounts with a temporary password; the clinic must change it
-   at first login.
+6. **Platform operations.** Super admin creates clinic accounts with a temporary password; the clinic sees a warning
+   recommending a new password until they change it, but can use every page meanwhile.
 
 ## 4. Functional requirements
 
@@ -68,8 +68,8 @@ only to the account that created them. Deleting an account deletes all of its da
 | AUTH-2 | Passwords ≥ 12 characters, stored as salted scrypt hashes; users may change their username (login name, unique, stored lower-case) and password in Settings (no current-password prompt); the e-mail is no longer editable there (a super admin can still edit it) |
 | AUTH-3 | Login attempts are rate limited per client IP |
 | AUTH-4 | Sessions last 8 hours; deactivation, role change or password change takes effect immediately |
-| AUTH-5 | Accounts created by a super admin must change the temporary password at first login |
-| AUTH-6 | Super admin can create (`staff`/`admin`), edit role / e-mail / active flag, reset passwords and delete accounts; cannot disable, demote or delete themselves or the last active super admin |
+| AUTH-5 | Accounts created by a super admin, or whose password a super admin reset, show a warning banner on every page recommending a password change in Settings until the user changes it; the warning does not block any page |
+| AUTH-6 | Super admin can create (`staff`/`admin`), edit role / username / active flag, reset passwords and delete accounts; cannot disable, demote or delete themselves or the last active super admin |
 | AUTH-7 | The first super admin is created from the CLI (`create-super-admin`) or the idempotent bootstrap (`ensure-super-admin`) |
 | AUTH-8 | `/admin/dashboard` and CSV exports require `admin`; account management requires `super_admin` |
 | AUTH-9 | Any user can turn on two-factor authentication in Settings: scan a QR code (or type the key) into an authenticator app and confirm with a 6-digit code. Sign-in then needs the password **and** a code |
@@ -226,6 +226,8 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-19 | AUTH-5: a password set by a super admin no longer forces the user to Settings; a warning banner recommends changing it and disappears once they do |
+| 2026-12-18 | AUTH-6: the super-admin edit-user page shows and changes the username (unique, lower-case) instead of the e-mail; the e-mail line and field are removed |
 | 2026-12-18 | AUTH-2: Settings no longer asks for the current password when changing username or password (turning two-factor off still does) |
 | 2026-12-18 | AUTH-2, AUD-1: the Settings page edits the username instead of the e-mail (current password required); audit event `auth.username_changed` replaces `auth.email_changed` |
 | 2026-12-18 | Docs audit: VIS-4 now says out-of-stock medicines are not suggested; AUD-1 lists visit create / update / delete; AUD-4 (already removed) row dropped; AUTH-13 and §9 now say two-factor is optional (enforcement only via `REQUIRE_MFA_FOR_ADMINS`); §5 Privacy no longer requires TLS or encrypted backups; requirement rows reordered |

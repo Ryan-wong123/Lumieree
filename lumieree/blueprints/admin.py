@@ -9,7 +9,7 @@ from flask import Blueprint, Response, flash, g, redirect, render_template, requ
 from sqlalchemy import func
 
 from .. import audit
-from ..auth import admin_required, create_user, current_uid, normalize_email, super_admin_required, validate_password
+from ..auth import admin_required, create_user, current_uid, normalize_username, super_admin_required, validate_password
 from ..extensions import db
 from ..models import ROLES, AuditLog, Medicine, Patient, QueueItem, User, Visit
 from ..utils import ValidationError, clean, csv_safe, parse_date, to_int, today
@@ -184,7 +184,7 @@ def users_create():
             flash(f"❌ {exc}")
             return render_template("create_user.html"), 400
         audit.record("admin.user_create", target_type="user", target_id=new_user.id, detail=role)
-        flash("✅ User created. They must choose a new password at first login.")
+        flash("✅ User created. They will be advised to change the temporary password.")
         return redirect(url_for("admin.users"))
     return render_template("create_user.html")
 
@@ -203,7 +203,8 @@ def user_edit(uid: int):
             if new_role not in ROLES:
                 raise ValidationError("Invalid role.")
             active = request.form.get("active") == "on"
-            new_email = normalize_email(request.form.get("new_email"))
+            requested = clean(request.form.get("new_username"), 64)
+            new_username = normalize_username(requested) if requested else user.username
             new_password = (request.form.get("new_password") or "").strip()
 
             if user.id == g.user.id and not active:
@@ -214,13 +215,11 @@ def user_edit(uid: int):
             if losing_super and _active_super_admin_count() <= 1:
                 raise ValidationError("You cannot remove or disable the last active super admin.")
 
-            if new_email and new_email != user.email:
-                clash = db.session.execute(
-                    db.select(User).where(func.lower(User.email) == new_email, User.id != user.id)
-                ).first()
-                if clash:
-                    raise ValidationError("That email is already in use.")
-                user.email = new_email
+            old_username = user.username
+            if new_username != user.username:
+                if db.session.execute(db.select(User).where(User.username == new_username, User.id != user.id)).first():
+                    raise ValidationError("That username is already taken.")
+                user.username = new_username
             if new_password:
                 if user.id == g.user.id:
                     raise ValidationError("Use Settings to change your own password.")
@@ -237,6 +236,8 @@ def user_edit(uid: int):
             if new_role != user.role or active != user.active:
                 user.session_version += 1  # force re-login so role/active changes apply now
             changes = []
+            if new_username != old_username:
+                changes.append(f"username {old_username}->{new_username}")
             if new_role != user.role:
                 changes.append(f"role {user.role}->{new_role}")
             if active != user.active:

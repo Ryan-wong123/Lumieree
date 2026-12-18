@@ -85,7 +85,7 @@ Dockerfile, docker-compose.yml, .dockerignore
 3. `auth._load_user` reads `uid` and `sv` from the signed session, loads the `User` row **on every request** and
    accepts it only if the account is `active` and `users.session_version == session["sv"]`. Anything else clears the
    session. Endpoints outside `OPEN_ENDPOINTS` redirect to `/login`; accounts flagged `must_change_password` are
-   confined to `/settings` and `/logout`. If an account has two-factor on, a correct password only parks the login
+   only shown a warning banner (`layout.html`) until they change their password. If an account has two-factor on, a correct password only parks the login
    (`mfa_uid`, 5-minute expiry, 5 tries) until `/login/mfa` accepts a TOTP or recovery code; only then is `uid` set.
 4. **CSRF** (Flask-WTF) validates the token on every non-safe method. Forms carry `csrf_token`; `fetch` calls send
    `X-CSRFToken` read from `<meta name="csrf-token">`.
@@ -146,7 +146,7 @@ All routes except those marked *public* require a logged-in, active account. `PO
 | `/admin/audit` | GET | admin | Audit log, newest first, filter by event prefix, paged; a clinic sees its own account, a super admin sees all |
 | `/admin/users` | GET | super admin | Account list |
 | `/admin/users/create` | GET, POST | super admin | Create `staff`/`admin` account (temporary password) |
-| `/admin/users/<int:uid>/edit` | GET, POST | super admin | Role, active flag, e-mail, reset password, reset two-factor |
+| `/admin/users/<int:uid>/edit` | GET, POST | super admin | Role, active flag, username, reset password, reset two-factor |
 | `/admin/users/<int:uid>/delete` | POST | super admin | Delete account and all of its data |
 | `/static/<path:filename>` | GET | public | Static files |
 
@@ -303,6 +303,8 @@ endpoint or tracing yet (PRD §10).
 
 | Date | Change |
 | --- | --- |
+| 2026-12-19 | `must_change_password` no longer confines the user to `/settings` (`auth._load_user`); `layout.html` shows a warning banner while it is set |
+| 2026-12-18 | `/admin/users/<uid>/edit` changes the username (unique, lower-case; recorded in the `admin.user_update` detail) instead of the e-mail |
 | 2026-12-18 | `/settings` no longer requires the current password for username / password changes (`/settings/mfa/disable` still does) |
 | 2026-12-18 | `/settings` changes the username (unique, lower-case, current password required) instead of the e-mail; audit event `auth.username_changed` |
 | 2026-12-18 | Docs audit: SQLAlchemy 2.1; `/logout` access is `user`; index lists completed; removed the `.trivyignore.yaml` and "legacy import" statements; two-factor described as optional (`REQUIRE_MFA_FOR_ADMINS` is only an operator switch); removed the failed-login e-mail and encrypted-volume statements and the Session Manager / KMS wording; audit events list visit create / update / delete; section numbering fixed (decision log §12, change log §13) |
