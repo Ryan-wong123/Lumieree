@@ -27,10 +27,11 @@
 <!-- New Visit Form -->
 <div class="card mb-4">
   <div class="card-body">
-    <h5 class="card-title">{{ t('add_new_visit') }}</h5>
+    <h5 class="card-title">{{ t('edit_visit') if editing_id else t('add_new_visit') }}</h5>
 
-    <form method="POST" class="row g-3">
+    <form method="POST" class="row g-3" id="visit-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if editing_id %}<input type="hidden" name="visit_id" value="{{ editing_id }}">{% endif %}
       <div class="col-md-4">
         <input type="date" name="date" class="form-control"
                value="{{ draft.date if draft else now().strftime('%Y-%m-%d') }}">
@@ -116,10 +117,10 @@
             <tbody id="other-services-list">
               <tr class="other-service-row">
                 <td>
-                  <input name="service_name" type="text" class="form-control" placeholder="{{ t('eg_adminfee') }}">
+                  <input name="other_name" type="text" class="form-control" placeholder="{{ t('eg_adminfee') }}">
                 </td>
                 <td>
-                  <input name="service_amount" type="number" step="0.01" min="0" class="form-control" value="0">
+                  <input name="other_amount" type="number" step="0.01" min="0" class="form-control" value="0">
                 </td>
                 <td class="text-center">
                   <button type="button" class="btn btn-outline-danger btn-sm remove-other-service">x</button>
@@ -159,8 +160,13 @@
       </div>
 
       <div class="col-12 d-flex gap-2">
+        {% if editing_id %}
+        <a href="{{ url_for('patients.patient_visits', patient_id=patient.id) }}" class="btn btn-secondary w-50">{{ t('cancel') }}</a>
+        <button type="submit" name="action" value="confirm" class="btn btn-success w-50">{{ t('save_changes') }}</button>
+        {% else %}
         <button type="submit" name="action" value="save_draft" class="btn btn-warning w-50">{{ t('save_draft') }}</button>
         <button type="submit" name="action" value="confirm" class="btn btn-success w-50">{{ t('confirm_visit') }}</button>
+        {% endif %}
       </div>
     </form>
   </div>
@@ -181,15 +187,24 @@
 </div>
 
 <h5>{{ t('past_visits') }}</h5>
+<style nonce="{{ csp_nonce }}">
+  #visits-table { table-layout: fixed; width: 100%; }
+  #visits-table td, #visits-table th { overflow-wrap: anywhere; vertical-align: top; }
+  /* Only the free-text cells keep their line breaks; the list cells must ignore the template's whitespace. */
+  #visits-table td:nth-child(2), #visits-table td:nth-child(4), #visits-table td:nth-child(5) { white-space: pre-wrap; }
+  #visits-table ul { padding-left: 1.1rem; margin: 0; white-space: normal; }
+  #visits-table li { margin: 0 0 2px; }
+</style>
 <table class="table table-striped" id="visits-table">
   <thead class="table-light">
     <tr>
-      <th>{{ t('date') }}</th>
-      <th>{{ t('condition') }}</th>
-      <th>{{ t('medications') }}</th>
-      <th>{{ t('notes') }}</th>
-      <th>{{ t('discharge_advice') }}</th>
-      <th>{{ t('services_rendered') }}</th>
+      <th style="width: 7%;">{{ t('date') }}</th>
+      <th style="width: 19%;">{{ t('condition') }}</th>
+      <th style="width: 19%;">{{ t('medications') }}</th>
+      <th style="width: 13%;">{{ t('notes') }}</th>
+      <th style="width: 13%;">{{ t('discharge_advice') }}</th>
+      <th style="width: 19%;">{{ t('services_rendered') }}</th>
+      <th style="width: 10%;"></th>
     </tr>
   </thead>
   <tbody id="visits-tbody">
@@ -200,25 +215,40 @@
         <td>{{ v.date }}</td>
         <td>{{ v.condition }}</td>
         <td>
-          {% for med in v.prescribed_meds %}
-            <div>{{ med.name }} - {{ med.quantity }} {{ med.dosage }}</div>
-          {% endfor %}
+          {% if v.prescribed_meds %}
+          <ul>
+            {% for med in v.prescribed_meds %}
+              <li>{{ med.name }} - {{ med.quantity }} {{ med.dosage }}</li>
+            {% endfor %}
+          </ul>
+          {% endif %}
         </td>
         <td>{{ v.notes }}</td>
         <td>{{ v.discharge_advice }}</td>
         <td>
           {% if v.services %}
-            {% for s in v.services %}
-              <div>{{ s.name }} - ${{ '%.2f' % (s.amount or 0) }}</div>
-            {% endfor %}
+            <ul>
+              {% for s in v.services %}
+                <li>{{ s.name }} - ${{ '%.2f' % (s.amount or 0) }}</li>
+              {% endfor %}
+            </ul>
           {% else %}
             <span class="text-muted">-</span>
           {% endif %}
         </td>
+        <td class="text-end text-nowrap">
+          <a class="btn btn-outline-primary btn-sm"
+             href="{{ url_for('patients.patient_visits', patient_id=patient.id, edit=v.id) }}#visit-form">{{ t('edit') }}</a>
+          <form method="POST" class="d-inline" data-confirm="{{ t('confirm_delete_visit') }}"
+                action="{{ url_for('patients.delete_visit', patient_id=patient.id, visit_id=v.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-outline-danger btn-sm">{{ t('delete') }}</button>
+          </form>
+        </td>
       </tr>
     {% endfor %}
     <tr id="visits-empty" class="{{ '' if not _has_visits else 'd-none' }}">
-      <td colspan="6" class="text-center text-muted">{{ t('no_visit_history') }}</td>
+      <td colspan="7" class="text-center text-muted">{{ t('no_visit_history') }}</td>
     </tr>
   </tbody>
 </table>
@@ -389,7 +419,7 @@
     let otherSubtotal = 0;
     if (otherServicesTbody) {
       otherServicesTbody.querySelectorAll('tr.other-service-row').forEach(tr => {
-        const amtInput = tr.querySelector('input[name="service_amount"]');
+        const amtInput = tr.querySelector('input[name="other_amount"]');
         if (!amtInput) return;
         otherSubtotal += parseFloat(amtInput.value) || 0;
       });
@@ -409,8 +439,8 @@
   function addOtherServiceRow(prefill = null) {
     const first = otherServicesTbody.querySelector('tr.other-service-row');
     const clone = first.cloneNode(true);
-    const nameInput = clone.querySelector('input[name="service_name"]');
-    const amtInput = clone.querySelector('input[name="service_amount"]');
+    const nameInput = clone.querySelector('input[name="other_name"]');
+    const amtInput = clone.querySelector('input[name="other_amount"]');
 
     if (nameInput) nameInput.value = '';
     if (amtInput) amtInput.value = 0;
@@ -672,7 +702,7 @@
 
   if (otherServicesTbody) {
     otherServicesTbody.addEventListener('input', (event) => {
-      if (event.target.name === 'service_amount' || event.target.name === 'service_name') {
+      if (event.target.name === 'other_amount' || event.target.name === 'other_name') {
         recalcTotals();
       }
     });
@@ -769,11 +799,21 @@
     if (draftMeds.length) draftMeds.forEach(addMedicineRow);
     else addMedicineRow();
 
-    if (draftServices.length) {
+    const draftOther = draftServices.filter(s => s && s.other);
+    const draftRegular = draftServices.filter(s => !(s && s.other));
+
+    if (draftOther.length) {
+      const firstOther = otherServicesTbody.querySelector('tr.other-service-row');
+      firstOther.querySelector('input[name="other_name"]').value = draftOther[0].name || '';
+      firstOther.querySelector('input[name="other_amount"]').value = draftOther[0].amount ?? 0;
+      draftOther.slice(1).forEach(addOtherServiceRow);
+    }
+
+    if (draftRegular.length) {
       const first = servicesTbody.querySelector('tr.service-row');
       const sel = first.querySelector('select[name="service_name"]');
       const amt = first.querySelector('input[name="service_amount"]');
-      const firstDraftService = draftServices[0];
+      const firstDraftService = draftRegular[0];
 
       if (firstDraftService) {
         if (![...sel.options].some(option => option.value === firstDraftService.name)) {
@@ -786,7 +826,7 @@
         amt.value = (firstDraftService.amount ?? 0);
       }
 
-      draftServices.slice(1).forEach(addServiceRow);
+      draftRegular.slice(1).forEach(addServiceRow);
     }
 
     recalcTotals();

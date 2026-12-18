@@ -81,6 +81,9 @@ def _build_receipt(queue: QueueItem) -> dict:
         if visit:
             services = visit.services or []
             consultation_fee = Decimal(visit.consultation_fee or 0)
+    elif queue.visit_snapshot:
+        services = queue.visit_snapshot.get("services") or []
+        consultation_fee = Decimal(str(queue.visit_snapshot.get("consultation_fee") or 0))
     patient = queue.patient if queue.patient and queue.patient.owner_id == owner else None
     return {
         "patient": {"id": patient.id, "name": patient.name} if patient else None,

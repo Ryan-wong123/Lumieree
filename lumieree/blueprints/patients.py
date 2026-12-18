@@ -214,7 +214,52 @@ def _parse_services(form) -> list[dict]:
         name = clean(name, 255)
         if name:
             services.append({"name": name, "amount": float(to_decimal(amount, Decimal("0")))})
+    for name, amount in zip(form.getlist("other_name"), form.getlist("other_amount"), strict=False):
+        name = clean(name, 255)
+        if name:
+            services.append({"name": name, "amount": float(to_decimal(amount, Decimal("0"))), "other": True})
     return services
+
+
+def _sync_waiting_queue(owner: int, visit: Visit, meds: list[dict]) -> None:
+    """Mirror an edited visit's medicines into its front-desk queue entry, unless already completed."""
+    queue_items = list(
+        db.session.execute(
+            db.select(QueueItem).where(QueueItem.owner_id == owner, QueueItem.visit_id == visit.id)
+        ).scalars()
+    )
+    if any(q.status == "completed" for q in queue_items):
+        return
+    if not queue_items:
+        if meds:
+            db.session.add(QueueItem(owner_id=owner, patient_id=visit.patient_id, visit_id=visit.id, items=meds))
+        return
+    for q in queue_items:
+        q.items = meds  # kept even when empty: the front-desk entry is also used for the receipt
+
+
+@bp.post("/patients/<int:patient_id>/visits/<int:visit_id>/delete")
+def delete_visit(patient_id: int, visit_id: int):
+    visit = Visit.get_owned(current_uid(), visit_id)
+    if visit is None or visit.patient_id != patient_id:
+        flash("❌ Visit not found.")
+    else:
+        queue_items = db.session.execute(
+            db.select(QueueItem).where(QueueItem.owner_id == current_uid(), QueueItem.visit_id == visit.id)
+        ).scalars()
+        for q in queue_items:
+            if q.status == "waiting":
+                db.session.delete(q)
+            else:  # completed entries keep their data, including the visit's charges for the receipt
+                q.visit_snapshot = {
+                    "services": visit.services or [],
+                    "consultation_fee": float(visit.consultation_fee or 0),
+                }
+        db.session.delete(visit)
+        db.session.commit()
+        audit.record("visit.delete", target_type="patient", target_id=patient_id)
+        flash("Visit deleted.")
+    return redirect(url_for("patients.patient_visits", patient_id=patient_id))
 
 
 @bp.route("/patients/<int:patient_id>/visits", methods=["GET", "POST"])
@@ -230,6 +275,28 @@ def patient_visits(patient_id: int):
         owned_ids = set(db.session.execute(db.select(Medicine.id).where(Medicine.owner_id == owner)).scalars())
         meds = _parse_meds(request.form, owned_ids)
         services = _parse_services(request.form)
+        fee = max(to_decimal(request.form.get("consultation_fee"), Decimal("0")), Decimal("0"))
+
+        edit_id = to_int(request.form.get("visit_id"), 0, minimum=0)
+        if edit_id:
+            # Editing a confirmed past visit in place (scoped to this owner and patient).
+            visit = Visit.get_owned(owner, edit_id)
+            if visit is None or visit.patient_id != patient.id or visit.status != "confirmed":
+                flash("❌ Visit not found.")
+                return redirect(url_for("patients.patient_visits", patient_id=patient.id))
+            visit.date = parse_date(request.form.get("date")) or visit.date
+            visit.condition = clean(request.form.get("condition"), 5000) or None
+            visit.notes = clean(request.form.get("notes"), 5000) or None
+            visit.discharge_advice = clean(request.form.get("discharge_advice"), 5000) or None
+            visit.prescribed_meds = meds
+            visit.services = services
+            visit.consultation_fee = fee
+            _sync_waiting_queue(owner, visit, meds)
+            db.session.commit()
+            audit.record("visit.update", target_type="patient", target_id=patient.id)
+            flash("Visit updated.")
+            return redirect(url_for("patients.patient_visits", patient_id=patient.id))
+
         status = "draft" if action == "save_draft" else "confirmed"
 
         # Only one draft per patient: replace any earlier one.
@@ -246,7 +313,7 @@ def patient_visits(patient_id: int):
             status=status,
             prescribed_meds=meds,
             services=services,
-            consultation_fee=max(to_decimal(request.form.get("consultation_fee"), Decimal("0")), Decimal("0")),
+            consultation_fee=fee,
         )
         db.session.add(visit)
         db.session.flush()
@@ -273,6 +340,15 @@ def patient_visits(patient_id: int):
         .limit(1)
     ).scalar_one_or_none()
 
+    editing_id = 0
+    form_visit = draft.to_dict() if draft else None
+    wanted = to_int(request.args.get("edit"), 0, minimum=0)
+    if wanted:
+        target = Visit.get_owned(owner, wanted)
+        if target and target.patient_id == patient.id and target.status == "confirmed":
+            editing_id = target.id
+            form_visit = target.to_dict()
+
     medicine_names, price_map = [], {}
     for m in db.session.execute(Medicine.owned_by(owner)).scalars():
         if m.name:
@@ -283,7 +359,8 @@ def patient_visits(patient_id: int):
         "patient_visits.html",
         patient=patient.to_dict(),
         visits=[v.to_dict() for v in visits],
-        draft=draft.to_dict() if draft else None,
+        draft=form_visit,
+        editing_id=editing_id,
         medicine_names=medicine_names,
         medicine_price_map=price_map,
         service_catalog=SERVICE_CATALOG,

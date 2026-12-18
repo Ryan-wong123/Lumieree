@@ -277,6 +277,8 @@ class QueueItem(OwnedMixin, db.Model):
     status: Mapped[str] = mapped_column(String(12), default="waiting", nullable=False)
     # True once stock has been deducted, so completing twice never deducts twice.
     stock_deducted: Mapped[bool] = mapped_column(default=False, nullable=False)
+    # {"services": [...], "consultation_fee": 0.0}; copied here when the visit of a completed entry is deleted
+    visit_snapshot: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(default=utcnow, nullable=False)
 
     patient: Mapped[Patient | None] = relationship()

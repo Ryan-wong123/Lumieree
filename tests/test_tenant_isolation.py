@@ -110,3 +110,100 @@ def test_visit_cannot_reference_other_tenants_medicine(users, login_as):
     a.post(f"/front_desk/update/{queue.id}/completed")
     db.session.expire_all()
     assert db.session.get(Medicine, med.id).stock == 10  # other tenant's stock untouched
+
+
+def test_past_visit_can_be_edited_but_not_across_tenants(users, login_as):
+    patient, _, visit, _ = _seed(users["a"])
+    other_patient, _, other_visit, _ = _seed(users["b"])
+    a = login_as("a")
+
+    page = a.get(f"/patients/{patient.id}/visits?edit={visit.id}").get_data(as_text=True)
+    assert f'name="visit_id" value="{visit.id}"' in page and "cough" in page
+    # Another tenant's visit is never loaded into the form.
+    foreign = a.get(f"/patients/{patient.id}/visits?edit={other_visit.id}").get_data(as_text=True)
+    assert 'name="visit_id"' not in foreign
+
+    a.post(
+        f"/patients/{patient.id}/visits",
+        {"visit_id": str(visit.id), "action": "confirm", "condition": "fever", "consultation_fee": "12"},
+    )
+    db.session.expire_all()
+    edited = db.session.get(Visit, visit.id)
+    assert edited.condition == "fever" and float(edited.consultation_fee) == 12.0
+    assert db.session.execute(db.select(Visit).where(Visit.patient_id == patient.id)).scalars().all() == [edited]
+
+    # Cross-tenant edit attempts change nothing.
+    a.post(
+        f"/patients/{patient.id}/visits",
+        {"visit_id": str(other_visit.id), "action": "confirm", "condition": "hacked"},
+    )
+    a.post(
+        f"/patients/{other_patient.id}/visits",
+        {"visit_id": str(other_visit.id), "action": "confirm", "condition": "hacked"},
+    )
+    db.session.expire_all()
+    assert db.session.get(Visit, other_visit.id).condition == "cough"
+
+
+def test_editing_visit_syncs_waiting_queue_only_and_keeps_other_charges(users, login_as):
+    patient, _, visit, queue = _seed(users["a"])
+    a = login_as("a")
+    base = {"visit_id": str(visit.id), "action": "confirm", "condition": "x", "service_name": "Acupuncture"}
+
+    a.post(
+        f"/patients/{patient.id}/visits",
+        {
+            **base,
+            "service_amount": "60",
+            "other_name": "Admin fee",
+            "other_amount": "5",
+            "med_name": "Ginseng",
+            "med_quantity": "7",
+        },
+    )
+    db.session.expire_all()
+    assert db.session.get(QueueItem, queue.id).items[0]["quantity"] == 7
+    assert db.session.get(Visit, visit.id).services == [
+        {"name": "Acupuncture", "amount": 60.0},
+        {"name": "Admin fee", "amount": 5.0, "other": True},
+    ]
+    page = a.get(f"/patients/{patient.id}/visits?edit={visit.id}").get_data(as_text=True)
+    assert '"other": true' in page
+
+    queue.status = "completed"
+    db.session.commit()
+    a.post(f"/patients/{patient.id}/visits", {**base, "med_name": "Ginseng", "med_quantity": "1"})
+    db.session.expire_all()
+    assert db.session.get(QueueItem, queue.id).items[0]["quantity"] == 7  # completed: untouched
+
+
+def test_visit_delete_and_empty_edit_keep_queue_entry(users, login_as):
+    patient, _, visit, queue = _seed(users["a"])
+    _, _, other_visit, _ = _seed(users["b"])
+    a = login_as("a")
+    a.post(f"/patients/{patient.id}/visits", {"visit_id": str(visit.id), "action": "confirm", "condition": "x"})
+    db.session.expire_all()
+    assert db.session.get(QueueItem, queue.id).items == []
+
+    a.post(f"/patients/{patient.id}/visits/{other_visit.id}/delete")
+    db.session.expire_all()
+    assert db.session.get(Visit, other_visit.id) is not None  # other tenant's visit is safe
+
+    a.post(f"/patients/{patient.id}/visits/{visit.id}/delete")
+    db.session.expire_all()
+    assert db.session.get(Visit, visit.id) is None
+    assert db.session.get(QueueItem, queue.id) is None  # waiting entry removed with its visit
+
+
+def test_deleting_visit_keeps_completed_queue_entry_with_charges(users, login_as):
+    patient, _, visit, queue = _seed(users["a"])
+    visit.consultation_fee = Decimal("20")
+    queue.status = "completed"
+    db.session.commit()
+    a = login_as("a")
+    a.post(f"/patients/{patient.id}/visits/{visit.id}/delete")
+    db.session.expire_all()
+    kept = db.session.get(QueueItem, queue.id)
+    assert kept is not None and kept.visit_snapshot["consultation_fee"] == 20.0
+    page = a.get(f"/receipt/queue/{queue.id}").get_data(as_text=True)
+    assert "Acupuncture" in page and "$20.00" in page
