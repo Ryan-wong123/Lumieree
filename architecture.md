@@ -247,7 +247,7 @@ Environment variables read by the application (defaults in `lumieree/config.py`)
 
 ## 9. Deployment architecture
 
-The only supported deployment is Docker Compose on one PC (see the README for the one-click Windows set-up).
+The primary deployment is Docker Compose on one PC (see the README for the one-click Windows set-up). An optional hosted deployment on Railway (README §C) runs the same image with a managed PostgreSQL: `APP_ENV=production`, `SECRET_KEY`, `DATABASE_URL` and `TRUSTED_PROXY_COUNT=1` set as service variables, and `flask db upgrade && flask ensure-super-admin` as the pre-deploy command in place of the `migrate` service (no start command is set: the image's `CMD` runs gunicorn on `$PORT`); the compose `backup` service is not used there.
 
 * **Image**: multi-stage `Dockerfile` (builder venv built without pip → slim runtime), non-root, `HEALTHCHECK` on
   `/healthz`. The runtime stage applies Debian security updates (`apt-get upgrade`) and removes pip / setuptools / wheel,
@@ -260,8 +260,8 @@ The only supported deployment is Docker Compose on one PC (see the README for th
 * **Secrets**: `.env` (committed to the repo on purpose; the set-up script only generates one when it is missing) holds `SECRET_KEY`,
   `POSTGRES_PASSWORD` and the bootstrap admin credentials.
 * **Operations**: updating means `docker compose up -d --build` (done automatically at every sign-in by the
-  `Lumieree Start` task); the own-Wi-Fi set-up and restore steps are in the README. There is no cloud or cluster
-  deployment and CI does not deploy.
+  `Lumieree Start` task); the own-Wi-Fi set-up and restore steps are in the README. There is no cluster
+  deployment, and CI does not deploy (the Railway option is set up by hand in Railway).
 
 ## 10. Observability
 
@@ -304,6 +304,8 @@ endpoint or tracing yet (PRD §10).
 
 | Date | Change |
 | --- | --- |
+| 2026-12-19 | Dockerfile: removed the optional `pip_ca` build-secret mount (it was unused by compose and Railway's Dockerfile validation rejects secret mounts); the builder stage is now a plain `RUN` |
+| 2026-12-19 | §9: documented the optional Railway deployment (README §C): variables, pre-deploy migration command, no backup service; no code change |
 | 2026-12-19 | Singapore time everywhere: `utils.SGT`, `now_sgt()`, `to_sgt()`, `sgt` template filter; `today()`, the visit form's default date, receipt / patient-PDF dates, CSV and audit times and the dashboard periods use it; audit column label now `Time (SGT)`; dashboard lists show 5 rows with a View all / Show less toggle |
 | 2026-12-19 | `/admin/dashboard` filters completed queue items by `created_at` within the selected days and no longer limits them to five; `/patients/<id>/export.pdf` downloads as `<patient name>.pdf` (invalid filename characters replaced) |
 | 2026-12-19 | Patient export is now a readable PDF: route renamed `/patients/<id>/export.json` -> `/patients/<id>/export.pdf`, new module `lumieree/patient_pdf.py` (CJK-safe fonts shared with the receipt) |

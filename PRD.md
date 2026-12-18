@@ -174,6 +174,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 * **Delivery**: CI only tests and scans (it publishes and deploys nothing). The clinic PC rebuilds from the project folder at every sign-in.
 * Database changes only through Alembic migrations, applied by the `migrate` service before the web service starts; backward-compatible for one release.
 * First super admin created by a bootstrap step, never through the public UI.
+* Optional hosted target: Railway (README §C) for access from outside the clinic network; needs a private repository, its own secrets, and a decision on data-protection obligations because patient data then sits on a third-party server.
 * Primary target: run `docker compose` on one PC and let phones/tablets on the same
   Wi-Fi browse to `http://<pc-ip>:8080` (plain HTTP, works fully offline, daily automatic database backup at 18:00 Singapore time to the PC's Downloads folder, never deleted; one-click host set-up `Setup-Clinic-PC.bat`).
 
@@ -227,6 +228,8 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-19 | §6: Dockerfile no longer uses a build-secret mount so the image builds on Railway; no requirement change |
+| 2026-12-19 | §6: documented the optional Railway deployment (README §C); no requirement change |
 | 2026-12-19 | Everything is Singapore time (new NFR row); DASH-1: the dashboard shows the latest 5 visits and 5 completed orders per section with a View all / Show less button for the rest |
 | 2026-12-19 | DASH-1: the dashboard lists every visit and every completed order in the selected period (completed orders were limited to the latest five and ignored the dates); section titles show the period; PAT-6: the export file is named after the patient |
 | 2026-12-19 | PAT-6: Export data now downloads a readable PDF instead of a JSON file |
