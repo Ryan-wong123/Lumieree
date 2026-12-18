@@ -76,7 +76,7 @@ only to the account that created them. Deleting an account deletes all of its da
 | AUTH-10 | Each code works once; the second step must be completed within 5 minutes and 5 tries, and is rate limited |
 | AUTH-11 | Turning two-factor on shows 8 one-time recovery codes exactly once; each works once. Turning it off needs the current password and a code (or a recovery code) |
 | AUTH-12 | A super admin can reset another user's two-factor (lost device and codes); the user's other sessions are signed out |
-| AUTH-13 | Two-factor is **mandatory for administrator accounts** (`admin`, `super_admin`) when `REQUIRE_MFA_FOR_ADMINS` is on (default in production): until it is set up they can reach only Settings and Logout, and they cannot turn it off. Staff may opt in |
+| AUTH-13 | Two-factor is **optional for every account**, administrators included: it is only active once the user turns it on in Settings (and can turn it off there). An operator may force it for `admin` / `super_admin` accounts with `REQUIRE_MFA_FOR_ADMINS`; that switch is off unless `APP_ENV=production` |
 | AUTH-14 | Break-glass: an operator can turn off one account's two-factor with `flask reset-mfa --username <name>` (audited; the user is signed out and, if their role requires it, must set it up again) |
 
 ### 4.2 Patients (Implemented)
@@ -95,9 +95,8 @@ only to the account that created them. Deleting an account deletes all of its da
 
 | ID | Requirement |
 | --- | --- |
-| AUD-1 | The system records sign-ins (success, failure, second-factor failure, recovery-code use), logouts, password / e-mail / two-factor changes, patient view / create / update / export / erase, receipt views and PDFs, CSV exports, and account management, each with who, when, which record and the client IP |
+| AUD-1 | The system records sign-ins (success, failure, second-factor failure, recovery-code use), logouts, password / e-mail / two-factor changes, patient view / create / update / export / erase, visit create / update / delete, receipt views and PDFs, CSV exports, and account management, each with who, when, which record and the client IP |
 | AUD-2 | Admins read the log at **Audit Log** (newest first, filter by event prefix, paged). A clinic sees events on its own account; a super admin sees all |
-| AUD-4 | ~~When at least 5 failed sign-ins (password or second factor) happen within 5 minutes, an e-mail alert with the top source addresses is sent through the alert topic (checked every 5 minutes)~~ **Removed 2026-12-17** (it depended on the AWS deployment) | Removed |
 | AUD-3 | Entries cannot be edited or deleted through the application and survive deletion of the user who caused them. The name typed for an unknown user is never stored |
 
 ### 4.3 Visits and prescriptions (Implemented)
@@ -107,10 +106,10 @@ only to the account that created them. Deleting an account deletes all of its da
 | VIS-1 | A visit records date, condition, prescribed medicines (name and quantity, entered in separate Pills, Grams and Bottle sections that set the unit), services with prices, notes and discharge advice |
 | VIS-2 | **Save draft** keeps one draft per patient, replacing any earlier one, and pre-fills the form next time; **Confirm** stores the visit and removes the draft |
 | VIS-3 | Confirming a visit that has medicines creates a front-desk queue item |
-| VIS-4 | Medicine autocomplete shows live stock (out-of-stock items last); running totals for each medicine unit (pills, grams, bottle), medicines overall, services and grand total |
-| VIS-6 | A visit has a Consultation Fee input (between the other-charges subtotal and the grand total); the grand total updates live as it is typed and the fee is stored with the visit |
-| VIS-7 | Each past visit has an Edit button that loads it into the visit form; saving updates that visit in place (no new visit). A still-waiting front-desk queue item for the visit is updated with the new medicines (kept even if none remain, since it is also used for the receipt; created if the visit had none); a completed one is left untouched. A Delete button (with confirmation) removes the visit: its waiting front-desk entry is removed too, a completed one stays with all its data (including charges on the receipt). The past-visits table wraps long text vertically and lists medicines and services as bullets Services and other charges reload into their own sections |
+| VIS-4 | Medicine autocomplete lists only medicines that are in stock, with their live stock; running totals for each medicine unit (pills, grams, bottle), medicines overall, services and grand total |
 | VIS-5 | Past visits are listed oldest → newest and can be filtered by date range |
+| VIS-6 | A visit has a Consultation Fee input (between the other-charges subtotal and the grand total); the grand total updates live as it is typed and the fee is stored with the visit |
+| VIS-7 | Each past visit has an Edit button that loads it into the visit form; saving updates that visit in place (no new visit). A still-waiting front-desk queue item for the visit is updated with the new medicines (kept even if none remain, since it is also used for the receipt; created if the visit had none); a completed one is left untouched. A Delete button (with confirmation) removes the visit: its waiting front-desk entry is removed too, a completed one stays with all its data (including charges on the receipt). The past-visits table wraps long text vertically and lists medicines and services as bullets. Services and other charges reload into their own sections |
 
 ### 4.4 Front desk and receipts (Implemented)
 
@@ -120,9 +119,9 @@ only to the account that created them. Deleting an account deletes all of its da
 | FD-2 | Completing an item deducts stock for each line (by medicine id, falling back to name), never below zero, and **only once** even if clicked repeatedly |
 | FD-3 | Voiding a completed item restores the deducted stock and returns it to waiting |
 | FD-4 | Receipt page lists medicines (priced from the current inventory price) and the visit's services with checkboxes |
-| FD-7 | The visit's Consultation Fee appears on the receipt page as a selectable line (included in the total) and on the PDF as "Consultation Fee" |
 | FD-5 | The PDF receipt is built on the server from stored data; the browser only chooses which lines to include. A single custom line + total may be entered when nothing is selected |
 | FD-6 | PDF header (clinic name in Chinese and English, registration number, address) comes from configuration |
+| FD-7 | The visit's Consultation Fee appears on the receipt page as a selectable line (included in the total) and on the PDF as "Consultation Fee" |
 
 ### 4.5 Inventory (Implemented)
 
@@ -160,7 +159,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 | --- | --- | --- |
 | Security | Tenant isolation on every query; CSRF protection; CSP (no inline scripts without a per-request nonce) and security headers; all third-party front-end assets self-hosted (no external requests); optional two-factor; audit log; no secrets in the repository; production refuses to start with a weak `SECRET_KEY` | Implemented |
 | Supply chain | CI scans dependencies, the repository and the container image (Trivy) and fails on fixable HIGH/CRITICAL findings; GitHub Actions and base images are pinned; Dependabot proposes weekly updates | Implemented |
-| Privacy | Patient data may include NRIC and medical history. Operators must run the service under applicable law (e.g. Singapore PDPA): TLS everywhere, access limited to authorised accounts, backups encrypted at rest, deletion on request (account deletion removes all data). *This document is not legal advice.* | Partly implemented (see §10) |
+| Privacy | Patient data may include NRIC and medical history. Operators must run the service under applicable law (e.g. Singapore PDPA): access limited to authorised accounts, the PC and its backups kept physically secure, deletion on request (account deletion removes all data). *This document is not legal advice.* | Partly implemented (see §10) |
 | Availability | Containers restart automatically (compose restart policy) and the site starts at every Windows sign-in; readiness/liveness probes; single host, no high availability | Implemented |
 | Performance | Typical page renders < 300 ms for a clinic-sized dataset (thousands of patients); list pages query only the owner's rows through indexes | Target |
 | Scalability | Sized for one clinic on one PC; login rate-limit counters are kept in memory (per worker) | Implemented |
@@ -200,7 +199,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 | Roles | Dashboard/exports restricted to `admin`; user management restricted to `super_admin` |
 | Dead features | The unreachable prescription-creation page and prescription receipt route were removed |
 | Login identifier | Username (previously a Gmail address was synthesised from the typed name) |
-| Two-factor | Optional per account (TOTP app + recovery codes); enforcement for admins is on the roadmap |
+| Two-factor | Optional per account (TOTP app + recovery codes), switched on by the user in Settings; an operator can force it for admins with `REQUIRE_MFA_FOR_ADMINS` (off by default) |
 
 ## 10. Known limitations and roadmap
 
@@ -227,6 +226,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | Docs audit: VIS-4 now says out-of-stock medicines are not suggested; AUD-1 lists visit create / update / delete; AUD-4 (already removed) row dropped; AUTH-13 and §9 now say two-factor is optional (enforcement only via `REQUIRE_MFA_FOR_ADMINS`); §5 Privacy no longer requires TLS or encrypted backups; requirement rows reordered |
 | 2026-12-18 | VIS-1: the Services Rendered name is a free-text input instead of a dropdown of the service catalogue |
 | 2026-12-18 | VIS-4: per-unit medicine subtotals under each of the pills / grams / bottle tables; the Subtotal (Medicines) line is their sum |
 | 2026-12-18 | VIS-1: prescribed medicines are entered in three sections (pills, grams, bottle) instead of a per-row unit dropdown |
