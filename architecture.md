@@ -305,6 +305,8 @@ endpoint or tracing yet (PRD §10).
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | Visit form: Services Rendered name is a text input (the `SERVICE_CATALOG` list is still passed to the template but no longer used there) |
+| 2026-12-18 | Visit form: each medicine table shows its own live subtotal (client-side only) |
 | 2026-12-18 | Visit form: three medicine tables (pills / grams / bottle) each post `med_*` rows with a hidden `med_dosage`; no server change |
 | 2026-12-18 | §6: `front_desk_queue.visit_snapshot` (migration `0004_queue_snapshot`); deleting a visit deletes its waiting queue entry and snapshots charges onto a completed one so its receipt is unchanged; past-visits table uses fixed column widths, wrapped text and bulleted medicine/service lists |
 | 2026-12-18 | New route `/patients/<id>/visits/<visit_id>/delete`; waiting queue entry is kept (empty items) when an edit removes all medicines |
