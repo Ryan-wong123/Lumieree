@@ -37,9 +37,9 @@ native mobile apps, multi-branch inventory transfers, multiple staff sharing one
 
 | Role | Who | Can do |
 | --- | --- | --- |
-| `staff` | Clinic account used by physician / front desk | Everything in §4 except the dashboard, CSV exports and account management |
-| `admin` | Clinic owner / manager account | `staff` capabilities + dashboard + CSV exports |
-| `super_admin` | Platform operator | `admin` capabilities + create / edit / disable / delete accounts. Created only through the CLI |
+| `staff` | Clinic account used by physician / front desk | Everything in §4 except the audit log and account management (the dashboard and CSV exports included) |
+| `admin` | Clinic owner / manager account | Same as `staff` (the dashboard and exports are no longer admin-only) |
+| `super_admin` | Platform operator | Only the **Super Admin** (create / edit / disable / delete accounts), **Audit Log** and **Settings** pages and the language toggle; every clinic page (patients, inventory, front desk, appointments, dashboard) is unavailable and redirects to the account list. Created only through the CLI |
 
 **Tenancy:** each account is its own tenant. Patients, visits, medicines, queue items and appointments are visible
 only to the account that created them. Deleting an account deletes all of its data.
@@ -54,7 +54,7 @@ only to the account that created them. Deleting an account deletes all of its da
    and restores stock.
 3. **Inventory.** Add medicines/batches, edit, adjust stock, import a CSV, scan or type a barcode.
 4. **Scheduling.** Pick a date on the calendar, fill the hourly grid (10:00–20:00), save; colours show how busy each day is.
-5. **Management.** Admin reviews the dashboard (visits in a date range, low stock, recent orders) and exports CSVs.
+5. **Management.** Clinic staff review the dashboard (visits and completed orders in a date range, low stock) and exports CSVs.
 6. **Platform operations.** Super admin creates clinic accounts with a temporary password; the clinic sees a warning
    recommending a new password until they change it, but can use every page meanwhile.
 
@@ -71,7 +71,7 @@ only to the account that created them. Deleting an account deletes all of its da
 | AUTH-5 | Accounts created by a super admin, or whose password a super admin reset, show a warning banner on every page recommending a password change in Settings until the user changes it; the warning does not block any page |
 | AUTH-6 | Super admin can create (`staff`/`admin`), edit role / username / active flag, reset passwords and delete accounts; cannot disable, demote or delete themselves or the last active super admin |
 | AUTH-7 | The first super admin is created from the CLI (`create-super-admin`) or the idempotent bootstrap (`ensure-super-admin`) |
-| AUTH-8 | `/admin/dashboard` and CSV exports require `admin`; account management requires `super_admin` |
+| AUTH-8 | `/admin/dashboard` and CSV exports are available to `staff` and `admin` accounts; account management and the audit log require `super_admin`; a `super_admin` can reach only those pages and Settings |
 | AUTH-9 | Any user can turn on two-factor authentication in Settings: scan a QR code (or type the key) into an authenticator app and confirm with a 6-digit code. Sign-in then needs the password **and** a code |
 | AUTH-10 | Each code works once; the second step must be completed within 5 minutes and 5 tries, and is rate limited |
 | AUTH-11 | Turning two-factor on shows 8 one-time recovery codes exactly once; each works once. Turning it off needs the current password and a code (or a recovery code) |
@@ -88,7 +88,7 @@ only to the account that created them. Deleting an account deletes all of its da
 | PAT-3 | Search by name, contact or NRIC (case-insensitive; wildcard characters are treated literally) |
 | PAT-4 | The list shows each patient's confirmed-visit count |
 | PAT-5 | Deleting a patient deletes their visits; queue history is kept and shown as "Unknown (Deleted)" |
-| PAT-6 | **Export data** on the patient list downloads everything held about one patient (record and all visits, including drafts) as a JSON file, for access requests |
+| PAT-6 | **Export data** on the patient list downloads (as `<patient name>.pdf`) everything held about one patient (record and all visits, including drafts) as a readable PDF (personal details, medical history, each visit with medications, services, fee, notes and advice), for access requests |
 | PAT-7 | Deleting a patient is the erasure path for deletion requests. It also deletes that clinic's appointment entries for the patient, matched by name (case-insensitive) and, when both the patient and the entry have a contact number, by that number; the number of entries removed is shown and audited |
 
 ### 4.2a Audit log (Implemented)
@@ -96,7 +96,7 @@ only to the account that created them. Deleting an account deletes all of its da
 | ID | Requirement |
 | --- | --- |
 | AUD-1 | The system records sign-ins (success, failure, second-factor failure, recovery-code use), logouts, password / username / two-factor changes, patient view / create / update / export / erase, visit create / update / delete, receipt views and PDFs, CSV exports, and account management, each with who, when, which record and the client IP |
-| AUD-2 | Admins read the log at **Audit Log** (newest first, filter by event prefix, paged). A clinic sees events on its own account; a super admin sees all |
+| AUD-2 | The super admin reads the log at **Audit Log** (newest first, filter by event prefix, paged), covering every account; clinic accounts cannot open it |
 | AUD-3 | Entries cannot be edited or deleted through the application and survive deletion of the user who caused them. The name typed for an unknown user is never stored |
 
 ### 4.3 Visits and prescriptions (Implemented)
@@ -142,11 +142,11 @@ only to the account that created them. Deleting an account deletes all of its da
 | APT-3 | Cancel a single patient's appointment from the grid |
 | APT-4 | Names and notes are always displayed as text (no markup execution) |
 
-### 4.7 Dashboard and exports (Implemented, admin)
+### 4.7 Dashboard and exports (Implemented, staff and admin)
 
 | ID | Requirement |
 | --- | --- |
-| DASH-1 | Totals: patients and dispensed/queued prescriptions; visits in a chosen date range (default today); low-stock list (stock ≤ 10); five most recent completed orders |
+| DASH-1 | Totals: patients and dispensed/queued prescriptions; visits and completed orders in a chosen date range (default today), the latest 5 of each shown, with a **View all (N)** button at the top right of the section that expands the rest and collapses it again; low-stock list (stock ≤ 10) |
 | DASH-2 | CSV exports of confirmed visits and of the queue; spreadsheet formula injection is neutralised |
 
 ### 4.8 Language (Implemented)
@@ -164,6 +164,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 | Performance | Typical page renders < 300 ms for a clinic-sized dataset (thousands of patients); list pages query only the owner's rows through indexes | Target |
 | Scalability | Sized for one clinic on one PC; login rate-limit counters are kept in memory (per worker) | Implemented |
 | Data durability | PostgreSQL with a daily logical backup at 18:00 Singapore time (never deleted); restore procedure in the README | Implemented |
+| Time zone | All dates and times the clinic sees (today's date, report periods, dashboard / audit / CSV times, receipt and export dates) are Singapore time (UTC+8, no daylight saving); timestamps are stored in UTC | Implemented |
 | Accessibility / browsers | Current Chrome, Edge, Safari, Firefox; mobile-friendly layout (Bootstrap) | Target |
 | Maintainability | Application factory + blueprints, automated tests on PostgreSQL, linting, docs kept in sync by CI | Implemented |
 
@@ -196,7 +197,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 | Database | PostgreSQL |
 | Authentication | Local accounts with hashed passwords |
 | Hosting | Docker Compose on one PC on the clinic Wi-Fi |
-| Roles | Dashboard/exports restricted to `admin`; user management restricted to `super_admin` |
+| Roles | Dashboard/exports open to clinic accounts (`staff`, `admin`); user management and the audit log restricted to `super_admin`, who has no access to clinic pages |
 | Dead features | The unreachable prescription-creation page and prescription receipt route were removed |
 | Login identifier | Username (previously a Gmail address was synthesised from the typed name) |
 | Two-factor | Optional per account (TOTP app + recovery codes), switched on by the user in Settings; an operator can force it for admins with `REQUIRE_MFA_FOR_ADMINS` (off by default) |
@@ -226,6 +227,11 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-19 | Everything is Singapore time (new NFR row); DASH-1: the dashboard shows the latest 5 visits and 5 completed orders per section with a View all / Show less button for the rest |
+| 2026-12-19 | DASH-1: the dashboard lists every visit and every completed order in the selected period (completed orders were limited to the latest five and ignored the dates); section titles show the period; PAT-6: the export file is named after the patient |
+| 2026-12-19 | PAT-6: Export data now downloads a readable PDF instead of a JSON file |
+| 2026-12-19 | AUTH-6: the super-admin Create User page no longer has an e-mail field (username, temporary password, role only) |
+| 2026-12-19 | Roles: the super admin sees only Audit Log, Settings, Super Admin and the language toggle (all clinic pages redirect to the account list); the Admin dashboard and exports move to staff and admin accounts; the Audit Log becomes super-admin only (AUTH-8, AUD-2, §2, §4.7, §9) |
 | 2026-12-19 | AUTH-5: a password set by a super admin no longer forces the user to Settings; a warning banner recommends changing it and disappears once they do |
 | 2026-12-18 | AUTH-6: the super-admin edit-user page shows and changes the username (unique, lower-case) instead of the e-mail; the e-mail line and field are removed |
 | 2026-12-18 | AUTH-2: Settings no longer asks for the current password when changing username or password (turning two-factor off still does) |

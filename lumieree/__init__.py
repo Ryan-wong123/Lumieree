@@ -106,9 +106,16 @@ def _configure_logging(app: Flask) -> None:
 def _register_hooks(app: Flask) -> None:
     @app.context_processor
     def _inject_now():
-        from datetime import datetime
+        from .utils import now_sgt
 
-        return {"now": datetime.now}
+        return {"now": now_sgt}
+
+    @app.template_filter("sgt")
+    def _sgt(value, fmt="%Y-%m-%d %H:%M"):
+        from .utils import to_sgt
+
+        local = to_sgt(value)
+        return local.strftime(fmt) if local else ""
 
     @app.context_processor
     def _inject_csp_nonce():

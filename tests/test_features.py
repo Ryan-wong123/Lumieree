@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from lumieree.extensions import db
 from lumieree.models import Appointment, Medicine, Patient, QueueItem, Visit
+from lumieree.utils import now_sgt
 
 
 def _clinic(users, login_as):
@@ -298,3 +299,26 @@ def test_consultation_fee_saved_and_shown_on_receipt(users, login_as):
     assert "$25.50" in page
     resp = a.post("/generate_receipt_pdf", {"queue_id": queue.id, "use_consultation_fee": "1"})
     assert resp.status_code == 200 and resp.mimetype == "application/pdf"
+
+
+def test_dashboard_lists_all_completed_orders_in_the_period(users, login_as):
+    a, patient, med = _clinic(users, login_as)
+    for _ in range(7):
+        db.session.add(QueueItem(owner_id=users["a"].id, patient_id=patient.id, items=[], status="completed"))
+    db.session.commit()
+    today = now_sgt().date().isoformat()
+    html = a.get(f"/admin/dashboard?start_date={today}&end_date={today}").get_data(as_text=True)
+    assert html.count('class="badge bg-success"') == 7  # all of them are in the page
+    assert html.count('data-row-group="orders"') == 2  # only the latest 5 are visible, the rest sit behind the button
+    assert "View all (7)" in html
+    old = a.get("/admin/dashboard?start_date=2000-01-01&end_date=2000-01-02").get_data(as_text=True)
+    assert 'class="badge bg-success"' not in old
+
+
+def test_times_are_singapore_time():
+    from lumieree.utils import to_sgt
+
+    utc_evening = datetime.datetime(2026, 12, 18, 20, 30, tzinfo=datetime.UTC)
+    assert to_sgt(utc_evening).strftime("%Y-%m-%d %H:%M") == "2026-12-19 04:30"
+    assert to_sgt(utc_evening.replace(tzinfo=None)).hour == 4  # naive (SQLite) values are taken as UTC
+    assert now_sgt().utcoffset() == datetime.timedelta(hours=8)
