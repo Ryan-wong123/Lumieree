@@ -26,11 +26,13 @@
   <input type="hidden" name="date" id="selectedDate" value="{{ selected_date }}">
 
   <style>
-    /* Wide enough to type a time such as "12.30pm"; the table scrolls sideways on narrow screens. */
+    /* Wide enough to type a time such as "12.30pm". The table breaks out of the page column (nearly the full
+       window width, centred) so it needs no inner scrollbar; very narrow windows scroll the page instead. */
+    #appointmentWrap { width: 98vw; margin-left: calc(50% - 49vw); }
     #appointmentTable td:nth-child(-n+2) input { min-width: 160px; }
     #appointmentTable td:not(:nth-child(-n+2)) input { min-width: 110px; }
   </style>
-  <div class="table-responsive mt-3">
+  <div id="appointmentWrap" class="mt-3">
   <table class="table table-bordered table-sm text-center align-middle mb-0" id="appointmentTable">
     <thead class="table-light">
       <tr>
