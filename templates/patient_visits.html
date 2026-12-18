@@ -58,7 +58,10 @@
             </thead>
             <tbody class="med-list" data-unit="{{ unit }}"></tbody>
           </table>
-          <button type="button" class="btn btn-outline-secondary add-med-row" data-unit="{{ unit }}">+</button>
+          <div class="d-flex justify-content-between align-items-start">
+            <button type="button" class="btn btn-outline-secondary add-med-row" data-unit="{{ unit }}">+</button>
+            <strong>{{ t("subtotal_label") }} ({{ t(unit) }}): $<span id="meds-total-{{ unit }}">0.00</span></strong>
+          </div>
         </div>
         {% endfor %}
       </div>
@@ -81,12 +84,7 @@
             <tbody id="services-list">
               <tr class="service-row">
                 <td>
-                  <select name="service_name" class="form-select">
-                    <option value="" disabled selected>{{ t('service') }}</option>
-                    {% for s in service_catalog %}
-                      <option value="{{ s }}">{{ s }}</option>
-                    {% endfor %}
-                  </select>
+                  <input name="service_name" type="text" class="form-control" placeholder="{{ t('service') }}">
                 </td>
                 <td>
                   <input name="service_amount" type="number" step="0.01" min="0" class="form-control" value="0">
@@ -393,6 +391,7 @@
 
   function recalcTotals() {
     let medTotal = 0;
+    const unitTotals = {};
 
     if (medTbody) {
       allMedRows().forEach(tr => {
@@ -407,9 +406,16 @@
 
         const selectedMedicine = medIdInput && medIdInput.value ? findMedicineById(medIdInput.value) : findExactMedicine(name);
         const unitPrice = selectedMedicine ? (Number(selectedMedicine.price) || 0) : (MED_PRICE_MAP[name] || 0);
-        medTotal += unitPrice * qty;
+        const lineTotal = unitPrice * qty;
+        medTotal += lineTotal;
+        const unit = tr.parentElement.dataset.unit;
+        unitTotals[unit] = (unitTotals[unit] || 0) + lineTotal;
       });
     }
+    MED_UNITS.forEach(unit => {
+      const el = document.getElementById('meds-total-' + unit);
+      if (el) el.textContent = (unitTotals[unit] || 0).toFixed(2);
+    });
 
     let servicesSubtotal = 0;
     if (servicesTbody) {
@@ -650,24 +656,18 @@
   function addServiceRow(prefill = null) {
     const first = servicesTbody.querySelector('tr.service-row');
     const clone = first.cloneNode(true);
-    const sel = clone.querySelector('select[name="service_name"]');
+    const sel = clone.querySelector('input[name="service_name"]');
     const amt = clone.querySelector('input[name="service_amount"]');
 
     if (sel) sel.value = '';
     if (amt) amt.value = 0;
 
-    if (sel) sel.addEventListener('change', recalcTotals);
+    if (sel) sel.addEventListener('input', recalcTotals);
     if (amt) amt.addEventListener('input', recalcTotals);
 
     servicesTbody.appendChild(clone);
 
     if (prefill) {
-      if (![...sel.options].some(option => option.value === prefill.name)) {
-        const opt = document.createElement('option');
-        opt.value = prefill.name;
-        opt.textContent = prefill.name;
-        sel.appendChild(opt);
-      }
       sel.value = prefill.name || '';
       amt.value = (prefill.amount ?? 0);
     }
@@ -789,9 +789,9 @@
     if (servicesTbody) {
       const firstRow = servicesTbody.querySelector('tr.service-row');
       if (firstRow) {
-        const sel0 = firstRow.querySelector('select[name="service_name"]');
+        const sel0 = firstRow.querySelector('input[name="service_name"]');
         const amt0 = firstRow.querySelector('input[name="service_amount"]');
-        if (sel0) sel0.addEventListener('change', recalcTotals);
+        if (sel0) sel0.addEventListener('input', recalcTotals);
         if (amt0) amt0.addEventListener('input', recalcTotals);
       }
     }
@@ -818,17 +818,11 @@
 
     if (draftRegular.length) {
       const first = servicesTbody.querySelector('tr.service-row');
-      const sel = first.querySelector('select[name="service_name"]');
+      const sel = first.querySelector('input[name="service_name"]');
       const amt = first.querySelector('input[name="service_amount"]');
       const firstDraftService = draftRegular[0];
 
       if (firstDraftService) {
-        if (![...sel.options].some(option => option.value === firstDraftService.name)) {
-          const opt = document.createElement('option');
-          opt.value = firstDraftService.name;
-          opt.textContent = firstDraftService.name;
-          sel.appendChild(opt);
-        }
         sel.value = firstDraftService.name || '';
         amt.value = (firstDraftService.amount ?? 0);
       }
