@@ -110,12 +110,17 @@ the values in that `.env` must not be reused: set your own in Railway.
    | `REQUIRE_MFA_FOR_ADMINS` | `false` to keep two-factor optional (it is on by default when `APP_ENV=production`) |
    | `CLINIC_NAME`, `CLINIC_NAME_ZH`, `CLINIC_REG_NO`, `CLINIC_ADDRESS` | receipt header text |
 
-5. In the web service settings, set the **pre-deploy command** to `flask db upgrade && flask ensure-super-admin` (the
-   same two steps the `migrate` service runs in Docker Compose), and the health check path to `/healthz`. Leave the
+5. In the web service settings, set the **pre-deploy command** to exactly
+   `sh -c "flask db upgrade && flask ensure-super-admin"` (the same two steps the `migrate` service runs in Docker
+   Compose; the `sh -c` wrapper makes sure both run), and the health check path to `/healthz`. Changing a setting does
+   not re-run it: trigger a new deployment, and check that the deploy log shows "Super admin created: …" (or "A super
+   admin already exists") right after the migration lines. If that line is missing, no account was created and every
+   login fails with invalid credentials. Leave the
    **start command** empty: the image's own `CMD` starts gunicorn on Railway's `$PORT`.
 6. Choose the Southeast Asia (Singapore) region if it is offered, then under **Networking** generate a domain (HTTPS is
    automatic) or attach your own.
-7. Open the site and sign in with the bootstrap admin. That account is a super admin and only sees the account pages:
+7. Open the site and sign in with the bootstrap admin (the variables are only read while no super admin exists:
+   changing `BOOTSTRAP_ADMIN_PASSWORD` later does not change the existing account's password). That account is a super admin and only sees the account pages:
    create the clinic's `staff` account on the **Super Admin** page and sign in with that to use the clinic pages.
 
 Notes: the compose `backup` service does not run on Railway, so use Railway's database backups or schedule your own
