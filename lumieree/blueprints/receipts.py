@@ -75,16 +75,19 @@ def _build_receipt(queue: QueueItem) -> dict:
             }
         )
     services = []
+    consultation_fee = Decimal("0")
     if queue.visit_id:
         visit = Visit.get_owned(owner, queue.visit_id)
         if visit:
             services = visit.services or []
+            consultation_fee = Decimal(visit.consultation_fee or 0)
     patient = queue.patient if queue.patient and queue.patient.owner_id == owner else None
     return {
         "patient": {"id": patient.id, "name": patient.name} if patient else None,
         "items": items,
         "total": round(float(medicine_total), 2),
         "services": services,
+        "consultation_fee": round(float(consultation_fee), 2),
     }
 
 
@@ -113,6 +116,7 @@ def queue_receipt(queue_id: int):
         items=data["items"],
         total=data["total"],
         services=data["services"],
+        consultation_fee=data["consultation_fee"],
         queue_data={"id": queue.id, "visit_id": queue.visit_id},
     )
 
@@ -143,6 +147,8 @@ def generate_receipt_pdf():
     for index, svc in enumerate(data["services"], start=1):
         if request.form.get(f"use_{index}"):
             services.append((clean(svc.get("name"), 255), to_decimal(svc.get("amount"), Decimal("0"))))
+    if request.form.get("use_consultation_fee", "1") == "1" and data["consultation_fee"] > 0:
+        services.insert(0, ("Consultation Fee", Decimal(str(data["consultation_fee"]))))
     grand_total = medicine_total + sum((amt for _, amt in services), Decimal("0"))
 
     # Manual single-line receipt when nothing was ticked.

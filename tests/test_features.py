@@ -277,3 +277,24 @@ def test_404_page(login_as):
     a = login_as("a")
     resp = a.get("/does-not-exist")
     assert resp.status_code == 404 and "404" in resp.get_data(as_text=True)
+
+
+def test_consultation_fee_saved_and_shown_on_receipt(users, login_as):
+    a, patient, med = _clinic(users, login_as)
+    a.post(
+        f"/patients/{patient.id}/visits",
+        {
+            "action": "confirm",
+            "date": datetime.date.today().isoformat(),
+            "med_name": "Ginseng",
+            "med_quantity": "1",
+            "consultation_fee": "25.50",
+        },
+    )
+    visit = db.session.execute(db.select(Visit).where(Visit.patient_id == patient.id)).scalar_one()
+    assert float(visit.consultation_fee) == 25.5
+    queue = db.session.execute(db.select(QueueItem).where(QueueItem.visit_id == visit.id)).scalar_one()
+    page = a.get(f"/receipt/queue/{queue.id}").get_data(as_text=True)
+    assert "$25.50" in page
+    resp = a.post("/generate_receipt_pdf", {"queue_id": queue.id, "use_consultation_fee": "1"})
+    assert resp.status_code == 200 and resp.mimetype == "application/pdf"
