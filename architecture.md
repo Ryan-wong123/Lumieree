@@ -108,7 +108,7 @@ All routes except those marked *public* require a logged-in, active account. `PO
 | `/login` | GET, POST | public | Sign in (rate limited, generic error message; audited) |
 | `/login/mfa` | GET, POST | public | Second step for accounts with two-factor: TOTP or one-time recovery code (needs a pending password step) |
 | `/logout` | GET | user | Clear the session (a signed-out visitor is redirected to `/login`) |
-| `/settings` | GET, POST | user | Change own e-mail / password (current password required); two-factor status and set-up |
+| `/settings` | GET, POST | user | Change own username / password (no current-password prompt); two-factor status and set-up |
 | `/settings/mfa/start` | POST | user | Begin two-factor set-up (new secret kept in the session until confirmed) |
 | `/settings/mfa/enable` | POST | user | Confirm with a code, turn two-factor on, show recovery codes once |
 | `/settings/mfa/disable` | POST | user | Turn two-factor off (needs current password and a code) |
@@ -200,7 +200,7 @@ Rules:
 | XSS | Jinja autoescape; DOM APIs instead of string-built HTML in the appointments page; CSP `script-src` has no `'unsafe-inline'`: inline scripts need the per-request nonce and inline event handlers are not used (`data-*` attributes instead); `font-src` also allows `data:` because FullCalendar embeds its prev/next icon font that way; `tests/test_security_hardening.py` scans templates for violations |
 | Tampered third-party assets | No CDN at runtime: libraries are vendored in `static/vendor/` and served same-origin, so the CSP allows no external hosts; the CI test still fails if any template loads an external `<script>` / `<link>` without a Subresource Integrity hash |
 | Stolen password | TOTP second factor, **optional for every account** (a user turns it on in Settings; an operator can force it for administrators with `REQUIRE_MFA_FOR_ADMINS`, which is off unless `APP_ENV=production`) (30 s step, ±1 step drift, each code usable once), 8 single-use recovery codes stored as hashes, 5-minute / 5-try pending login, rate limits, super-admin reset path and the `flask reset-mfa` break-glass command; enabling or disabling signs out other browsers |
-| No accountability / forensics | `audit_log` records sign-ins (success, failure, 2FA), password / e-mail / 2FA changes, patient view / create / update / export / erase, visit create / update / delete, receipts, CSV exports and user management with actor, tenant and IP; the viewer is tenant-scoped |
+| No accountability / forensics | `audit_log` records sign-ins (success, failure, 2FA), password / username / 2FA changes, patient view / create / update / export / erase, visit create / update / delete, receipts, CSV exports and user management with actor, tenant and IP; the viewer is tenant-scoped |
 | Compromised CI / supply chain | Branch protection on `main` (pull request + passing checks) makes "merged" mean "reviewed and green"; Trivy and actions pinned to commit SHAs limit what CI itself runs; CI holds no cloud credentials and does not deploy |
 | Data-subject requests | `/patients/<id>/export.json` (access) and `/patients/delete/<id>` (erasure incl. visits), both audited |
 | Mass assignment | Explicit field whitelists per form (`_patient_from_form`, `_medicine_from_form`) |
@@ -303,6 +303,8 @@ endpoint or tracing yet (PRD §10).
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | `/settings` no longer requires the current password for username / password changes (`/settings/mfa/disable` still does) |
+| 2026-12-18 | `/settings` changes the username (unique, lower-case, current password required) instead of the e-mail; audit event `auth.username_changed` |
 | 2026-12-18 | Docs audit: SQLAlchemy 2.1; `/logout` access is `user`; index lists completed; removed the `.trivyignore.yaml` and "legacy import" statements; two-factor described as optional (`REQUIRE_MFA_FOR_ADMINS` is only an operator switch); removed the failed-login e-mail and encrypted-volume statements and the Session Manager / KMS wording; audit events list visit create / update / delete; section numbering fixed (decision log §12, change log §13) |
 | 2026-12-18 | Visit form: Services Rendered name is a text input (the `SERVICE_CATALOG` list is still passed to the template but no longer used there) |
 | 2026-12-18 | Visit form: each medicine table shows its own live subtotal (client-side only) |

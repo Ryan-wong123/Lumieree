@@ -295,22 +295,17 @@ def settings():
     if request.method == "POST":
         events = []
         try:
-            new_email = normalize_email(request.form.get("new_email"))
+            requested = clean(request.form.get("new_username"), 64)
+            new_username = normalize_username(requested) if requested else user.username
+            if new_username == user.username:
+                new_username = None
             new_password = request.form.get("new_password") or ""
-            current_password = request.form.get("current_password") or ""
 
-            if new_email or new_password:
-                if not user.check_password(current_password):
-                    raise ValidationError("Current password is incorrect.")
-
-            if new_email:
-                clash = db.session.execute(
-                    db.select(User).where(func.lower(User.email) == new_email, User.id != user.id)
-                ).first()
-                if clash:
-                    raise ValidationError("That email is already in use.")
-                user.email = new_email
-                events.append("auth.email_changed")
+            if new_username:
+                if db.session.execute(db.select(User).where(User.username == new_username, User.id != user.id)).first():
+                    raise ValidationError("That username is already taken.")
+                user.username = new_username
+                events.append("auth.username_changed")
             if new_password:
                 validate_password(new_password, user.username)
                 user.set_password(new_password)
