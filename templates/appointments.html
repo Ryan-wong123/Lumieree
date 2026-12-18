@@ -25,7 +25,13 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="date" id="selectedDate" value="{{ selected_date }}">
 
-  <table class="table table-bordered table-sm text-center align-middle mt-3" id="appointmentTable">
+  <style>
+    /* Wide enough to type a time such as "12.30pm"; the table scrolls sideways on narrow screens. */
+    #appointmentTable td:nth-child(-n+2) input { min-width: 160px; }
+    #appointmentTable td:not(:nth-child(-n+2)) input { min-width: 110px; }
+  </style>
+  <div class="table-responsive mt-3">
+  <table class="table table-bordered table-sm text-center align-middle mb-0" id="appointmentTable">
     <thead class="table-light">
       <tr>
         <th>{{ t('patient_name') }}</th>
@@ -69,8 +75,9 @@
       {% endif %}
     </tbody>
   </table>
+  </div>
 
-  <button type="button" id="add-row-btn" class="btn btn-outline-primary">+ {{ t('add_patient') }}</button>
+  <button type="button" id="add-row-btn" class="btn btn-outline-primary mt-3">+ {{ t('add_patient') }}</button>
   <button type="submit" class="btn btn-success mt-3">{{ t('save_appointments') }}</button>
 </form>
 
