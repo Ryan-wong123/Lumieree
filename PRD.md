@@ -224,6 +224,7 @@ English and Simplified Chinese UI, switchable at any time, remembered for the se
 
 | Date | Change |
 | --- | --- |
+| 2026-12-18 | APPT: appointment table is back to the calendar's width with no scrolling (supersedes the wider-table entries below); name, contact and time-slot cells are auto-growing text areas that get taller when the text is longer than the cell, and Enter does not add a line break; no requirement change |
 | 2026-12-18 | APPT: new (unsaved) rows on the appointment page get a cancel button that removes the row from the form; rows are renumbered after any removal so later rows are still saved; no requirement change |
 | 2026-12-18 | APPT: appointment table inputs have a minimum width (160 px name/contact, 110 px time slots) and the table extends beyond the calendar column to almost the full window width, with no inner scrollbar; no requirement change |
 | 2026-12-18 | PAT-2: the medical-history yes/no radios on the add and edit patient pages are optional (no HTML `required`; the edit page no longer pre-selects "No" for western medicine) |
